@@ -27,6 +27,14 @@ spring:
     exclude:
       - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
 
+# 认证配置：密钥与有效期只从环境变量注入，配置文件里不留默认密钥。
+# 注意：必须放在第一个 YAML 文档里——`---` 之后的文档带 `on-profile: "!dev"` 条件，
+# 放在那里会在 dev profile 下完全不生效（踩过一次 JWT_SECRET 为空的坑）。
+app:
+  jwt:
+    secret: ${JWT_SECRET:}
+    expires-minutes: ${JWT_EXPIRES_MINUTES:120}
+
 ---
 # 默认 profile（未显式激活 dev）不连接数据库：
 # 关掉数据源 / JPA 相关自动配置，保证暂时没有 MySQL 也能启动并跑通 /api/health。

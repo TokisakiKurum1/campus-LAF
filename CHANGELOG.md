@@ -13,8 +13,9 @@
 - `docs/01-需求.md`：背景与目标、角色、按模块分组的用户故事、状态流转、MVP 范围、验收标准与待确认问题
 - `docs/02-架构.md`：技术栈、系统架构图、后端分层与目录、接口规范（统一返回/错误码/分页）、环境划分与安全约定
 - `docs/03-状态机.md`：失物信息与认领单的状态流转、并发规则、异常清单
-- `docs/04-数据模型.md`：P0 范围的 12 张表结构（字段/必填/说明）、表关系、枚举中英对照、索引清单，以及用生成列 + 唯一索引保证"一条信息同时只有一个已确认认领单"的方案
+- `docs/04-权限.md`：36 个权限点（`模块:动作`）、四种角色的权限矩阵、数据权限与越权返回码、38 个去重接口的权限对照，以及"管理员不参与交易"的红线
 - `docs/05-接口清单.md`：18 条 P0 用户故事对应的 RESTful 接口、权限标签与状态变更对照
+- `docs/06-数据模型.md`：P0 范围的 12 张表结构（字段/必填/说明）、表关系、枚举中英对照、索引清单，以及用生成列 + 唯一索引保证"一条信息同时只有一个已确认认领单"的方案
 - 后端骨架（Spring Boot 4.1.3 + Java 21）：`backend/pom.xml`、`CampusMarketApplication`、`common/`（`ApiResponse`、`ErrorCode`、`BizException`、`GlobalExceptionHandler`）、`dto/HealthResponse`、`controller/HealthController`、`security/SecurityConfig`、分层包占位、`application.yml` 与 `application-dev.yml`
 - `GET /api/health` 健康检查与 `HealthControllerTest`（MockMvc 自动测试）
 - 根目录 `.env.example`：MySQL 8 连接参数与 `JWT_SECRET` 占位符（`.env` 已在 `.gitignore` 中）
@@ -30,6 +31,20 @@
 - `com.campusmarket.repository`：`AppUserRepository`、`CategoryRepository`、`LocationRepository`、`ItemRepository`、`ClaimRepository`
 - `com.campusmarket.config.DataSeeder`：仅 `dev` profile 执行的开发种子数据初始化器，整体事务 + 入口幂等判断，写入 22 个账号（BCrypt 密码）、10 个分类、50 条失物信息（8 种状态）、25 条认领单（6 种状态），数据全部为合成数据
 - `security/SecurityConfig` 新增 `PasswordEncoder`（BCrypt，strength 10）Bean，供后续登录与种子数据共用
+- `backend/src/main/resources/db/migration/V3__permission.sql`：新增 `permission`（36 个权限点）与 `role_permission`（角色 × 权限点）两张配置表，含 `uk_permission_code`、`uk_role_permission`、`ck_permission_code`、`ck_rp_role` 与外键
+- `com.campusmarket.entity.Permission` / `RolePermission` 与 `PermissionRepository` / `RolePermissionRepository`（`findByCode`、`existsByRoleAndPermissionId`、`countByRole`）
+- `DataSeeder#ensurePermissions`：按 docs/04-权限.md 幂等写入 36 个权限点与 61 条角色授权（游客 5、学生 27、管理员 13、超管 16），与业务种子解耦——账号已存在时也会补齐，重复启动不产生重复行
+- 前端登录注册：`src/views/LoginView.vue`、`RegisterView.vue`，Element Plus 表单校验（学号 7–12 位数字、昵称 2–20 字、密码 ≥8 位且含字母与数字、确认密码一致）
+- 前端登录态：`src/stores/auth.js`（token 同时存 Pinia 与 `localStorage['laf.token']`，`loadMe()` 刷新后恢复用户信息）、`src/api/auth.js`
+- axios 请求拦截器自动附加 `Authorization: Bearer <token>`；响应拦截器统一处理 `{code,message,data}`，`40101/40102/40103` 或 HTTP 401 触发登出并跳登录页（`src/utils/authEvents.js` 解耦，避免循环依赖）
+- 路由守卫：`meta.requiresAuth` 未登录跳 `/login?redirect=...`，`meta.roles` 角色不符跳 `/403`，`meta.guestOnly` 已登录访问登录页回到首页
+- 顶部菜单按角色渲染：学生「我的失物信息」「我的认领」；管理员「信息审核」；超级管理员「信息审核」「用户管理」「权限配置」
+- 业务页面占位：`MyItemsView`、`MyClaimsView`、`admin/AdminReviewView`、`admin/AdminUsersView`、`admin/AdminPermissionsView`、`ForbiddenView`，复用 `components/PagePlaceholder.vue`
+- 补齐越权测试所需的四个真实接口：`ItemController#create`（`POST /api/items`）、`AdminReviewController`（`POST /api/admin/items/{id}/approve`）、`AdminUserController`（`PUT /api/admin/users/{id}/roles`）、`ClaimController`（`GET /api/claims/{id}`）
+- `service/ReviewService` / `ClaimService` / `AdminUserService` 及实现：审核通过写入 `published_at` 与 30 天 `expire_at`；认领单详情仅认领人与发布者可见；角色修改限定 STUDENT/ADMIN/SUPER_ADMIN
+- `dto/ItemCreateRequest`、`dto/ClaimResponse`、`dto/RoleUpdateRequest`
+- `src/test/resources/application-test.yml`：`test` profile 连 `campus_laf_test`，并覆盖 `spring.autoconfigure.exclude` 把 DataSource/JPA 自动配置放回来
+- `PermissionIntegrationTest`（7 例）：未登录 401/40101、学生审核 403/40301、跨人改信息 403/10007、管理员发布 403/40301、学生改角色 403/40301、伪造令牌 401/40103 与过期令牌 401/40102、跨人看认领单 403/10007；后端测试合计 31 个用例全部通过
 
 ### 决策
 - "已完成"认领单只允许管理员撤销，用户不可自行反悔
@@ -55,10 +70,14 @@
 - 图片 v1 不建审核状态列，只做人工抽检（D-02）
 - 失物信息不加 `view_count`，排序只用发布时间（D-03）
 - 管理员代招领点发布时以本人账号发布，`publisher_id` 即操作人（D-04）
+- 鉴权取简单方案：权限点写进代码常量 + `@PreAuthorize`，`permission` / `role_permission` 只作清单副本，不在每次请求时查库；出现"按人授权/在线改权限即时生效"需求时再改为登录期从库加载
+- 安全层错误码沿用 5 位体系：未认证 `40101`、权限不足 `40301`、非本人 `10007`，不引入 4 位短码；`docs/02-架构.md` 5.2 是唯一编号源，前端只需按 code 判断
+- 前端菜单的「商品/订单」沿用 Q13 命名落为「失物信息/认领」：学生看到「我的失物信息」「我的认领」，管理员看到「信息审核」「用户管理」，避免界面出现与本域不符的电商词汇
+- 用户管理入口只对超级管理员显示（`admin:list` 本就只授予超管），管理员保留「信息审核」，前端可见性与 `docs/04-权限.md` 权限矩阵对齐——菜单可以少显示，权限判定仍以服务端为准
 
 ### 变更
 - `docs/02-状态机.md` 重命名为 `docs/03-状态机.md`，02 号让位给架构文档（按课程顺序）
-- 新增 `docs/02-架构.md`：设计说明；骨架已按第 8 节落地，Flyway 迁移脚本待数据模型文档
+- 新增 `docs/02-架构.md`：设计说明；骨架、Flyway 迁移与种子数据已按第 8 节落地
 - `RULES.md` 补全：技术栈锁定、后端分层规则、接口约定、安全红线、命名与提交规范（原有 4 条工作方式保留）
 - 后端骨架按架构重建：旧包 `com.campus.laf`（Boot 3.3.5）已删除，改为 `com.campusmarket`（Boot 4.1.3）
 - Boot 4 适配：`spring-boot-starter-web` → `spring-boot-starter-webmvc`，测试引入 `spring-boot-webmvc-test`，`@AutoConfigureMockMvc` 改用 `org.springframework.boot.webmvc.test.autoconfigure` 包名
@@ -70,3 +89,24 @@
 - 前端首页展示的后端版本号按需求写死为 `Spring Boot 4.1.11`，实际落地版本为 `4.1.3`（见 `docs/02-架构.md`）
 - 表结构改由 Flyway 独占：`V1__init.sql` 建表、`V2__seed_dict.sql` 导入字典；Hibernate 仅 `validate`，不再有建表/改表能力
 - 分类字典在 `dev` 下由种子补齐到 10 个（V2 迁移仍保持 7 个，避免把开发期数据写进迁移基线）
+- `docs/04-数据模型.md` 顺延为 `docs/06-数据模型.md`，04 号改用于权限设计（按课程顺序），README、02/05/06 文档内的引用同步更新；已执行的 Flyway 脚本注释保持原样（改动会使校验和失配）
+- 权限点从"只在文档与代码里"改为"文档 + 数据库双份"：`permission` / `role_permission` 落库，运行时判定仍以 `@PreAuthorize` 为准；`docs/04-权限.md` 增 §1.8、`docs/06-数据模型.md` 增 2.13/2.14 节与第 0 节清单
+- `DataSeeder` 拆成两段：权限点与角色授权先执行（与账号无关，旧库升级也能补齐），业务种子仍以 `app_user` 是否为空整体跳过
+- `application.yml` 的 `app.jwt` 配置移入第一个 YAML 文档：此前误放在 `on-profile: "!dev"` 的第二个文档里，`dev` 下整段不生效，导致登录报「JWT_SECRET 未配置」
+- `UserResponse.createdAt` 补 `@JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")`，与登录、健康检查等响应的时间格式保持一致
+- `POST /api/auth/register`、`POST /api/auth/login`、`GET /api/auth/me` 三个认证接口：注册用 Jakarta Validation 校验学号 7–12 位数字、昵称 2–20 字、密码至少 8 位且含字母与数字，新用户自动绑定 `STUDENT`
+- `security/JwtService`：HS256 签发，密钥 `JWT_SECRET`、有效期 `JWT_EXPIRES_MINUTES` 只从环境变量读取（默认 120 分钟）；密钥缺失或不足 32 字节时在首次使用时报明确错误
+- `security/JwtAuthenticationFilter`：解析 `Authorization: Bearer`，令牌过期返回 40102、非法 40103、账号禁用 40302；每请求回查用户，保证禁用即时生效
+- `security/RoleAuthority`：角色到权限点的唯一映射来源，`DataSeeder` 与 JWT 授权共用，避免两处清单漂移
+- `service/impl/AuthServiceImpl`：登录失败统一 40104「学号或密码错误」，学号不存在时同样执行一次 BCrypt 比对以抹平响应耗时；登录成功刷新 `last_login_at`
+- `AuthServiceImplTest`（8 例）与 `AuthControllerTest`（5 例），后端测试合计 15 个用例全部通过
+- `security/RestAuthenticationEntryPoint`、`security/RestAccessDeniedHandler`、`security/SecurityResponseWriter`：未认证与权限不足统一输出 `ApiResponse`（401/403），JSON 写法抽成一处，过滤器与异常处理器共用
+- `SecurityConfig` 打开 `@EnableMethodSecurity`，接口权限改为在 Controller 方法上声明 `@PreAuthorize("hasAuthority('模块:动作')")`，不再按 `ROLE_` 名称判断
+- `controller/ItemController` + `service/ItemService` / `impl/ItemServiceImpl`：`PUT /api/items/{id}` 作为两层鉴权范例——接口权限 `item:update-own` 由注解拦截，数据权限在 Service 校验 `publisherId`，越权抛 403 + `10007`
+- `dto/ItemUpdateRequest`、`dto/ItemResponse`：修改入参与对外视图，时间字段统一 `@JsonFormat`
+- `ItemServiceImplTest`（5 例）与 `ItemAuthorizationTest`（4 例），后端测试合计 24 个用例全部通过
+- `ItemServiceImpl` 改用 `saveAndFlush`：`@UpdateTimestamp` 在 flush 时赋值，直接 `save` 会让响应里的 `updatedAt` 停留在旧值
+- `AuthController#me` 补 `@PreAuthorize("hasAuthority('auth:me')")`，与失物信息接口保持同一套声明方式
+- `ItemService` 接口新增 `create(...)`，`ItemServiceImpl#create` 统一落 `PENDING_REVIEW`，等管理员审核后再公开
+- 三个 `local` profile 的接口测试补 `@MockitoBean ClaimRepository`，避免新增 `ClaimService` 后测试上下文缺 Bean
+- 越权测试的错误码按项目五位体系断言：需求里的 1002 映射为 401xx、1003 映射为 `40301`（接口权限）或 `10007`（非本人数据）

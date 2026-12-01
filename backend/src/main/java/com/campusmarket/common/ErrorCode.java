@@ -16,7 +16,7 @@ public enum ErrorCode {
     UNAUTHORIZED(40101, "未登录或令牌缺失", HttpStatus.UNAUTHORIZED),
     TOKEN_EXPIRED(40102, "令牌已过期", HttpStatus.UNAUTHORIZED),
     TOKEN_INVALID(40103, "令牌无效", HttpStatus.UNAUTHORIZED),
-    LOGIN_FAILED(40104, "账号或密码错误", HttpStatus.UNAUTHORIZED),
+    LOGIN_FAILED(40104, "学号或密码错误", HttpStatus.UNAUTHORIZED),
     NOT_VERIFIED(40105, "账号未通过学校统一认证", HttpStatus.UNAUTHORIZED),
 
     FORBIDDEN(40301, "无权限", HttpStatus.FORBIDDEN),

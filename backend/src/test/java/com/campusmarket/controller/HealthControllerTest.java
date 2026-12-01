@@ -1,10 +1,16 @@
 package com.campusmarket.controller;
 
+import com.campusmarket.repository.AppUserRepository;
+import com.campusmarket.repository.CategoryRepository;
+import com.campusmarket.repository.ClaimRepository;
+import com.campusmarket.repository.ItemRepository;
+import com.campusmarket.repository.LocationRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -20,6 +26,18 @@ class HealthControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
+
+    /** local profile 不加载 JPA，认证与失物信息服务依赖的仓储需要 mock 才能装配上下文。 */
+    @MockitoBean
+    private AppUserRepository appUserRepository;
+    @MockitoBean
+    private ItemRepository itemRepository;
+    @MockitoBean
+    private CategoryRepository categoryRepository;
+    @MockitoBean
+    private LocationRepository locationRepository;
+    @MockitoBean
+    private ClaimRepository claimRepository;
 
     @Test
     @DisplayName("GET /api/health 返回 code=0、status=up 与格式化时间")
