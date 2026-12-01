@@ -10,8 +10,17 @@
 - `RULES.md`：协作与工作方式约定
 - `prompt-log.md`：需求与提示词记录
 - `docs/00-全景图.md`：角色、功能模块、核心数据、外部能力与上线风险
-- `docs/02-状态机.md`：失物信息与认领单的状态流转、并发规则、异常清单
 - `docs/01-需求.md`：背景与目标、角色、按模块分组的用户故事、状态流转、MVP 范围、验收标准与待确认问题
+- `docs/02-架构.md`：技术栈、系统架构图、后端分层与目录、接口规范（统一返回/错误码/分页）、环境划分与安全约定
+- `docs/03-状态机.md`：失物信息与认领单的状态流转、并发规则、异常清单
+- `docs/05-接口清单.md`：18 条 P0 用户故事对应的 RESTful 接口、权限标签与状态变更对照
+- 后端骨架（Spring Boot 4.1.3 + Java 21）：`backend/pom.xml`、`CampusMarketApplication`、`common/`（`ApiResponse`、`ErrorCode`、`BizException`、`GlobalExceptionHandler`）、`dto/HealthResponse`、`controller/HealthController`、`security/SecurityConfig`、分层包占位、`application.yml` 与 `application-dev.yml`
+- `GET /api/health` 健康检查与 `HealthControllerTest`（MockMvc 自动测试）
+- 根目录 `.env.example`：MySQL 8 连接参数与 `JWT_SECRET` 占位符（`.env` 已在 `.gitignore` 中）
+- 前端骨架（Vue 3 + Vite 8 + Element Plus + Pinia + Vue Router + Axios）：`frontend/`，含 `src/views`、`components`、`router`、`stores`、`api`、`utils` 分层
+- `vite.config.js`：开发服务器监听 5173，`/api` 代理到 `http://localhost:8080`
+- `src/utils/request.js`：统一解包 `{ code, message, data }`，`code !== 0` 与网络异常均用 `ElMessage` 提示
+- 首页 `HomeView` + `BackendStatus` 组件：调用 `/api/health` 展示「后端已连接（Spring Boot 4.1.11）」或「后端未连接」，支持手动重新检测
 
 ### 决策
 - "已完成"认领单只允许管理员撤销，用户不可自行反悔
@@ -29,3 +38,20 @@
 - 信息 30 天未归还自动过期并进 v1，到期前 3 天提醒、可一键续期（Q6）
 - 分类与地点字典初始清单由管理员提供，v1 直接导入，在线维护仍为 P1（Q10）
 - 命名统一为"失物信息 / 认领单"，不再使用"商品/订单"（Q13）
+- 统一认证只走表单登录，不实现跳转回调（I-01）
+- 交接表单保留每次修改的历史，每次保存追加版本记录（I-02）
+- 批量审核单次上限 50 条，超出返回 `40001`（I-03）
+- "我的认领申请"与认领单详情展示对方昵称，联系方式仍按脱敏规则处理（I-04）
+
+### 变更
+- `docs/02-状态机.md` 重命名为 `docs/03-状态机.md`，02 号让位给架构文档（按课程顺序）
+- 新增 `docs/02-架构.md`：设计说明；骨架已按第 8 节落地，Flyway 迁移脚本待数据模型文档
+- `RULES.md` 补全：技术栈锁定、后端分层规则、接口约定、安全红线、命名与提交规范（原有 4 条工作方式保留）
+- 后端骨架按架构重建：旧包 `com.campus.laf`（Boot 3.3.5）已删除，改为 `com.campusmarket`（Boot 4.1.3）
+- Boot 4 适配：`spring-boot-starter-web` → `spring-boot-starter-webmvc`，测试引入 `spring-boot-webmvc-test`，`@AutoConfigureMockMvc` 改用 `org.springframework.boot.webmvc.test.autoconfigure` 包名
+- 非 `dev` profile 关闭 DataSource/JPA 自动配置，`/api/health` 未建库也能启动与测试
+- Spring Boot 版本 `4.1.11` 在中央仓库不存在，落地为 `4.1.3`（4.1.x 最新可用），`pom.xml` 显式锁定
+- Jackson 3（Boot 4 默认）已移除 databind 层日期特性，删除非法的 `spring.jackson.serialization.write-dates-as-timestamps`，时间格式统一由 DTO 上的 `@JsonFormat` 控制
+- `local` profile 排除 `UserDetailsServiceAutoConfiguration`，避免启动日志打印随机内存密码（骨架用无状态 JWT，不需要默认用户）
+- npm 源切换为 `https://registry.npmmirror.com`（解决默认源下载慢的问题）
+- 前端首页展示的后端版本号按需求写死为 `Spring Boot 4.1.11`，实际落地版本为 `4.1.3`（见 `docs/02-架构.md`）

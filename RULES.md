@@ -1,6 +1,7 @@
 # RULES
 
-本文件约定协作方式，所有参与者（包括 AI 助手）动手前都应先读一遍。
+本文件约定协作方式与技术红线。所有参与者（包括 AI 助手）动手前先读一遍。
+与 [docs/02-架构.md](docs/02-架构.md) 冲突时以架构文档为准，并同步修正本文。
 
 ## 1. 先读 docs 再动手
 
@@ -22,3 +23,59 @@
 遇到需要运行命令（构建、启动、建库、安装依赖、Git 操作等）的步骤，不要让你自己贴命令去跑：
 由我直接在终端执行，并解释**这条命令的作用、预期结果、以及失败了意味着什么**。
 涉及删除、覆盖、改全局配置等有副作用的命令，执行前会先说明影响。
+
+## 5. 技术栈：不得擅自更换
+
+| 层 | 技术 | 版本 |
+|---|---|---|
+| 后端语言 | Java | 21 |
+| 后端框架 | Spring Boot | 4.1.3 |
+| 构建 | Maven | 3.9.x |
+| 数据库 | MySQL | 8.0 |
+| 持久层 | Spring Data JPA + Flyway | 随 Boot |
+| 安全 | Spring Security + JWT | 随 Boot |
+| 校验 | Jakarta Validation | 随 Boot |
+| 前端 | Vue 3 + Vite + Element Plus + Pinia + Vue Router + Axios | 见 02-架构.md |
+| 测试 | JUnit 5 + MockMvc + JaCoCo | 随 Boot |
+
+- 换框架、换版本、引入上表之外的依赖，一律算架构变更：先改 `docs/02-架构.md` 写清理由，确认后再动代码。
+- 版本说明：Spring Boot 本轮要求 `4.1.11`，但 Maven 中央仓库无此版本（4.1.x 最新 `4.1.3`，另有 4.2.0），故落地 `4.1.3`，`pom.xml` 显式写死，不使用版本区间；4.1.11 发布后再按架构变更流程升级。
+- 不允许绕过已选组件"打补丁"：例如绕开 Flyway 手工 `ALTER TABLE`、绕开 JPA 自己写 JDBC 拼 SQL。
+
+## 6. 后端分层规则
+
+- 调用方向只能是 `Controller → Service → Repository`；禁止反向调用，禁止 Controller 直连 Repository。
+- Controller 只做四件事：接收参数、`@Valid` 校验、调用 Service、封装 `ApiResponse`；单个方法体不超过 10 行。
+- Entity 不离开 Service 层：入参用 `dto.request`，出参用 `dto.response`，不得直接返回实体。
+- 写操作在 Service 上标 `@Transactional`；归属校验、"是不是我发的"这类判断必须在 Service，不在 Controller。
+- Repository 只放查询与分页，不写业务判断；动态查询用 `Specification`，字段名走白名单。
+- 新增工具类前先查 `common/` 与 `support/` 是否已有，不重复造。
+
+## 7. 接口约定
+
+- 路径统一 `/api/**`，资源用复数：`GET /api/items`、`POST /api/items/{id}/claims`。
+- 所有响应（含异常）都是 `ApiResponse{code, message, data}`；成功 `code = 0`，失败 `data = null`。
+- 新错误码必须先在 `docs/02-架构.md` 5.2 表登记，再写进 `ErrorCode` 枚举；两处不一致视为缺陷。
+- 分页固定 `page`（默认 1）、`pageSize`（默认 20、上限 50），列表接口必须分页，禁止全量返回。
+- 时间统一 `yyyy-MM-dd HH:mm:ss`、时区 `Asia/Shanghai`；空集合返回 `[]` 不返回 `null`。
+- 业务失败抛 `BizException`，由 `GlobalExceptionHandler` 统一转换；Controller 不 `try-catch` 业务异常。
+- 新增或修改接口时，同步更新 `docs/02-架构.md` 第 5 节的路径与错误码。
+
+## 8. 安全红线（违反即回退）
+
+- 密码只存 BCrypt 哈希；响应体、日志、异常信息中不得出现明文密码或哈希值。
+- `JWT_SECRET` 只从环境变量读取，禁止写进仓库任何文件；令牌有效期 2 小时，载荷中不放手机号、学号等敏感信息。
+- 手机号 / 学号默认脱敏（`138****8000`），仅在认领单"已接受"后向双方返回完整值。
+- 每个按 id 的写操作都要校验数据归属；`/api/admin/**` 必须加 `@PreAuthorize` 角色限制。
+- 上传只允许 `jpg/jpeg/png/webp`，单张 ≤ 5MB、单帖 ≤ 10 张；文件重命名为 UUID，禁止保留原始文件名。
+- 日志不打印密码、令牌、完整手机号；生产关闭 Swagger 与敏感 Actuator 端点，只暴露 `health`。
+- `prod` 的连接串、密钥一律走环境变量，yml 中只写 `${...}` 占位，禁止明文入库。
+
+## 9. 命名与提交规范
+
+- 包名根 `com.campusmarket`；类名 `XxxController` / `XxxService` / `XxxServiceImpl` / `XxxRepository` / `XxxRequest` / `XxxResponse`。
+- 数据库表名、字段名用 `snake_case`；Flyway 脚本命名 `V{n}__{描述}.sql`，已执行版本只增不改。
+- 分支：`main` 保持可运行；功能 `feat/xxx`、修复 `fix/xxx`、文档 `docs/xxx`。
+- 提交信息 `<type>: <中文描述>`，`type` 取 `feat` / `fix` / `docs` / `refactor` / `test` / `chore`。
+- 一次提交只做一件事，不混前后端无关改动；提交前用 `git status` 确认没有 `.env`、`target/`、`node_modules/`、`uploads/`。
+- 代码与文档同时变更时一并提交；里程碑提交后打标签 `vX.Y.Z`。

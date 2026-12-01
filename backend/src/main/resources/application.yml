@@ -4,28 +4,30 @@ server:
 spring:
   application:
     name: campus-laf
-  datasource:
-    url: jdbc:mysql://localhost:3306/campus_laf?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
-    username: root
-    password: "123456"
-    driver-class-name: com.mysql.cj.jdbc.Driver
-    hikari:
-      maximum-pool-size: 10
-      minimum-idle: 2
-  jpa:
-    hibernate:
-      ddl-auto: update
-    open-in-view: false
-    properties:
-      hibernate:
-        format_sql: true
-    show-sql: false
+  profiles:
+    default: local
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: Asia/Shanghai
-    default-property-inclusion: non_null
+    # 说明：Jackson 3（Spring Boot 4 默认）已移除 databind 层的日期特性，
+    # `spring.jackson.serialization.write-dates-as-timestamps` 不再是合法枚举，
+    # 因此时间格式统一由 DTO 上的 @JsonFormat 控制。
+  autoconfigure:
+    # 骨架阶段使用无状态 JWT，暂不需要默认的内存用户（否则启动日志会打印随机密码）
+    exclude:
+      - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
 
-logging:
-  level:
-    com.campus.laf: INFO
-    org.hibernate.SQL: WARN
+---
+# 默认 profile（未显式激活 dev）不连接数据库：
+# 关掉数据源 / JPA 相关自动配置，保证暂时没有 MySQL 也能启动并跑通 /api/health。
+spring:
+  config:
+    activate:
+      on-profile: "!dev"
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration
+      - org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
+      - org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration
