@@ -13,6 +13,7 @@
 - `docs/01-需求.md`：背景与目标、角色、按模块分组的用户故事、状态流转、MVP 范围、验收标准与待确认问题
 - `docs/02-架构.md`：技术栈、系统架构图、后端分层与目录、接口规范（统一返回/错误码/分页）、环境划分与安全约定
 - `docs/03-状态机.md`：失物信息与认领单的状态流转、并发规则、异常清单
+- `docs/04-数据模型.md`：P0 范围的 12 张表结构（字段/必填/说明）、表关系、枚举中英对照、索引清单，以及用生成列 + 唯一索引保证"一条信息同时只有一个已确认认领单"的方案
 - `docs/05-接口清单.md`：18 条 P0 用户故事对应的 RESTful 接口、权限标签与状态变更对照
 - 后端骨架（Spring Boot 4.1.3 + Java 21）：`backend/pom.xml`、`CampusMarketApplication`、`common/`（`ApiResponse`、`ErrorCode`、`BizException`、`GlobalExceptionHandler`）、`dto/HealthResponse`、`controller/HealthController`、`security/SecurityConfig`、分层包占位、`application.yml` 与 `application-dev.yml`
 - `GET /api/health` 健康检查与 `HealthControllerTest`（MockMvc 自动测试）
@@ -21,6 +22,14 @@
 - `vite.config.js`：开发服务器监听 5173，`/api` 代理到 `http://localhost:8080`
 - `src/utils/request.js`：统一解包 `{ code, message, data }`，`code !== 0` 与网络异常均用 `ElMessage` 提示
 - 首页 `HomeView` + `BackendStatus` 组件：调用 `/api/health` 展示「后端已连接（Spring Boot 4.1.11）」或「后端未连接」，支持手动重新检测
+- `backend/src/main/resources/db/migration/V1__init.sql`：12 张 P0 表（InnoDB + utf8mb4），含 13 条 CHECK 约束、29 个二级索引，以及 `claim` 上两个虚拟生成列 + 唯一索引
+- `backend/src/main/resources/db/migration/V2__seed_dict.sql`：分类 7 条、地点 8 条、帮助页 4 条初始数据
+- `com.campusmarket.entity`：`BaseEntity` 与 12 张表对应的 JPA Entity（`AppUser`、`StudentVerification`、`AdminGrant`、`Category`、`Location`、`Item`、`Attachment`、`Claim`、`Handover`、`HandoverRevision`、`AuditLog`、`HelpContent`）
+- `application.yml` 增加 `spring.jpa.hibernate.ddl-auto=validate` 与 `spring.flyway` 配置，表结构完全由迁移脚本管理
+- `pom.xml` 补 `lombok`（optional），供 Entity 使用 `@Getter/@Setter`
+- `com.campusmarket.repository`：`AppUserRepository`、`CategoryRepository`、`LocationRepository`、`ItemRepository`、`ClaimRepository`
+- `com.campusmarket.config.DataSeeder`：仅 `dev` profile 执行的开发种子数据初始化器，整体事务 + 入口幂等判断，写入 22 个账号（BCrypt 密码）、10 个分类、50 条失物信息（8 种状态）、25 条认领单（6 种状态），数据全部为合成数据
+- `security/SecurityConfig` 新增 `PasswordEncoder`（BCrypt，strength 10）Bean，供后续登录与种子数据共用
 
 ### 决策
 - "已完成"认领单只允许管理员撤销，用户不可自行反悔
@@ -42,6 +51,10 @@
 - 交接表单保留每次修改的历史，每次保存追加版本记录（I-02）
 - 批量审核单次上限 50 条，超出返回 `40001`（I-03）
 - "我的认领申请"与认领单详情展示对方昵称，联系方式仍按脱敏规则处理（I-04）
+- 手机号 v1 明文存储 + 接口脱敏，不做列级加密（D-01）
+- 图片 v1 不建审核状态列，只做人工抽检（D-02）
+- 失物信息不加 `view_count`，排序只用发布时间（D-03）
+- 管理员代招领点发布时以本人账号发布，`publisher_id` 即操作人（D-04）
 
 ### 变更
 - `docs/02-状态机.md` 重命名为 `docs/03-状态机.md`，02 号让位给架构文档（按课程顺序）
@@ -55,3 +68,5 @@
 - `local` profile 排除 `UserDetailsServiceAutoConfiguration`，避免启动日志打印随机内存密码（骨架用无状态 JWT，不需要默认用户）
 - npm 源切换为 `https://registry.npmmirror.com`（解决默认源下载慢的问题）
 - 前端首页展示的后端版本号按需求写死为 `Spring Boot 4.1.11`，实际落地版本为 `4.1.3`（见 `docs/02-架构.md`）
+- 表结构改由 Flyway 独占：`V1__init.sql` 建表、`V2__seed_dict.sql` 导入字典；Hibernate 仅 `validate`，不再有建表/改表能力
+- 分类字典在 `dev` 下由种子补齐到 10 个（V2 迁移仍保持 7 个，避免把开发期数据写进迁移基线）
