@@ -31,6 +31,18 @@ public record ItemResponse(
 ) {
 
     public static ItemResponse from(Item item) {
+        return build(item, item.getContactPhone());
+    }
+
+    /**
+     * 公开视图：联系方式脱敏为 {@code 138****1234}。
+     * 游客、其他学生、未被接受的申请人都只能看到这个版本。
+     */
+    public static ItemResponse fromMasked(Item item) {
+        return build(item, maskPhone(item.getContactPhone()));
+    }
+
+    private static ItemResponse build(Item item, String contactPhone) {
         return new ItemResponse(
                 item.getId(),
                 item.getPublisherId(),
@@ -41,10 +53,21 @@ public record ItemResponse(
                 item.getDescription(),
                 item.getEventTime(),
                 item.getContactName(),
-                item.getContactPhone(),
+                contactPhone,
                 item.getStatus(),
                 item.getCreatedAt(),
                 item.getUpdatedAt()
         );
+    }
+
+    /** 11 位手机号保留前 3 后 4；其他长度只保留首尾各 1 位，避免泄露。 */
+    static String maskPhone(String phone) {
+        if (phone == null || phone.length() < 7) {
+            return "***";
+        }
+        if (phone.length() == 11) {
+            return phone.substring(0, 3) + "****" + phone.substring(7);
+        }
+        return phone.charAt(0) + "***" + phone.charAt(phone.length() - 1);
     }
 }

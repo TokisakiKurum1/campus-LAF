@@ -108,10 +108,26 @@ class ItemServiceImplTest {
     }
 
     @Test
-    @DisplayName("已进入认领流程的信息不可编辑：抛 40901")
-    void shouldRejectEditingClaimingItem() {
+    @DisplayName("认领中的信息修改公开字段：回到待审核（需求 §4.1：认领中修改 → 待审核）")
+    void shouldSendClaimingItemBackToReview() {
         Item item = existingItem(OWNER_ID, "CLAIMING");
         when(itemRepository.findById(11L)).thenReturn(Optional.of(item));
+        when(categoryRepository.existsById(1L)).thenReturn(true);
+        when(locationRepository.existsById(2L)).thenReturn(true);
+        when(itemRepository.saveAndFlush(any(Item.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        ItemResponse response = itemService.update(11L, request(), OWNER_ID);
+
+        assertThat(response.status()).isEqualTo("PENDING_REVIEW");
+    }
+
+    @Test
+    @DisplayName("已归还的信息不可编辑：抛 40901")
+    void shouldRejectEditingReturnedItem() {
+        Item item = existingItem(OWNER_ID, "RETURNED");
+        when(itemRepository.findById(11L)).thenReturn(Optional.of(item));
+        when(categoryRepository.existsById(1L)).thenReturn(true);
+        when(locationRepository.existsById(2L)).thenReturn(true);
 
         assertThatThrownBy(() -> itemService.update(11L, request(), OWNER_ID))
                 .isInstanceOfSatisfying(BizException.class,

@@ -74,7 +74,7 @@ class AuthServiceImplTest {
 
         assertThat(response.id()).isEqualTo(1L);
         assertThat(response.role()).isEqualTo("STUDENT");
-        assertThat(response.permissions()).hasSize(27);
+        assertThat(response.permissions()).hasSize(28);
         assertThat(response.verified()).isTrue();
     }
 
@@ -93,7 +93,7 @@ class AuthServiceImplTest {
     }
 
     @Test
-    @DisplayName("登录：成功返回 JWT（2 小时）与 27 个权限点，并刷新最后登录时间")
+    @DisplayName("登录：成功返回 JWT（2 小时）与 28 个权限点，并刷新最后登录时间")
     void shouldIssueTokenOnLogin() {
         AppUser user = existingUser("abc12345", "ACTIVE");
         when(appUserRepository.findByStudentNo("2024001")).thenReturn(Optional.of(user));
@@ -104,7 +104,7 @@ class AuthServiceImplTest {
         assertThat(response.token()).isNotBlank();
         assertThat(response.tokenType()).isEqualTo("Bearer");
         assertThat(response.expiresIn()).isEqualTo(7200);
-        assertThat(response.user().permissions()).hasSize(27);
+        assertThat(response.user().permissions()).hasSize(28);
         assertThat(user.getLastLoginAt()).isNotNull();
     }
 

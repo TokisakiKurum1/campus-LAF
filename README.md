@@ -26,6 +26,8 @@
 | [docs/04-权限.md](docs/04-权限.md) | 权限点清单、角色权限矩阵、数据权限规则、接口与权限点对照，以及"管理员不参与交易"的业务红线 |
 | [docs/05-接口清单.md](docs/05-接口清单.md) | P0 功能的 RESTful 接口契约：路径、方法、权限与状态变更对照 |
 | [docs/06-数据模型.md](docs/06-数据模型.md) | P0 的 12 张表结构、表关系、枚举对照、索引与"唯一已确认认领单"的数据库兜底方案 |
+| [skills/api-testing/SKILL.md](skills/api-testing/SKILL.md) | 接口自动测试规范：用例矩阵、两档测试、测试库隔离与交付模板 |
+| [skills/code-review/SKILL.md](skills/code-review/SKILL.md) | 代码审查规范：8 个审查维度、P0–P3 严重度、问题表与验证要求 |
 | [RULES.md](RULES.md) | 协作与工作方式约定，动手前先读 |
 | [prompt-log.md](prompt-log.md) | 需求与提示词记录，便于回溯决策 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更记录 |

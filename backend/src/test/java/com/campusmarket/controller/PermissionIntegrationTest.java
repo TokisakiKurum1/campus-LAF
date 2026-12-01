@@ -82,6 +82,7 @@ class PermissionIntegrationTest {
 
     private AppUser studentA;
     private AppUser studentB;
+    private AppUser studentC;
     private AppUser admin;
     private Item itemOfB;
     private Claim claimOfB;
@@ -106,12 +107,13 @@ class PermissionIntegrationTest {
         String hash = passwordEncoder.encode("Test@1234");
         studentA = appUserRepository.saveAndFlush(newUser("9000001", "学生甲", "STUDENT", hash));
         studentB = appUserRepository.saveAndFlush(newUser("9000002", "学生乙", "STUDENT", hash));
+        studentC = appUserRepository.saveAndFlush(newUser("9000004", "学生丙", "STUDENT", hash));
         admin = appUserRepository.saveAndFlush(newUser("9000003", "管理员甲", "ADMIN", hash));
 
         itemOfB = itemRepository.saveAndFlush(newItem(studentB.getId(), "学生乙捡到的校园卡"));
         claimOfB = new Claim();
         claimOfB.setItemId(itemOfB.getId());
-        claimOfB.setClaimantId(studentB.getId());
+        claimOfB.setClaimantId(studentC.getId());
         claimOfB.setStatus("PENDING");
         claimOfB.setFeatureDesc("卡套是深蓝色");
         claimOfB = claimRepository.saveAndFlush(claimOfB);
@@ -130,7 +132,7 @@ class PermissionIntegrationTest {
     @Test
     @DisplayName("2. 学生调用管理员审核接口 → 403 + 40301")
     void studentCannotApproveItem() throws Exception {
-        mockMvc.perform(post("/api/admin/items/" + itemOfB.getId() + "/approve")
+        mockMvc.perform(post("/api/admin/reviews/" + itemOfB.getId() + "/approve")
                         .header("Authorization", bearer(studentA)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(40301));

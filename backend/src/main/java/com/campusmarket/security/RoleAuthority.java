@@ -27,7 +27,7 @@ public final class RoleAuthority {
             "help:read"
     );
 
-    /** 学生 27 个：游客的 5 个 + 交易与本人操作类 22 个。 */
+    /** 学生 28 个：游客的 5 个 + 交易与本人操作类 23 个。 */
     public static final List<String> STUDENT = List.of(
             "auth:login", "auth:logout", "auth:me",
             "item:read-public", "item:read-detail", "dict:read", "help:read",
@@ -36,23 +36,26 @@ public final class RoleAuthority {
             "upload:image",
             "claim:create", "claim:list-received", "claim:list-mine", "claim:read",
             "claim:accept", "claim:reject", "claim:withdraw", "claim:cancel", "claim:confirm",
-            "handover:write", "handover:read", "handover:read-history"
+            "handover:write", "handover:read", "handover:read-history",
+            "evaluation:create"
     );
 
-    /** 管理员 13 个：只含审核与处置能力，不含任何交易类权限点。 */
+    /** 管理员 14 个：审核与处置能力 + 认领单只读（处理冒领纠纷时查看，不参与交易）。 */
     public static final List<String> ADMIN = List.of(
             "auth:login", "auth:logout", "auth:me",
             "item:read-public", "item:read-detail", "dict:read", "help:read",
             "review:list", "review:approve", "review:reject", "review:batch",
-            "item:takedown", "item:read-full"
+            "item:takedown", "item:read-full",
+            "claim:read"
     );
 
-    /** 超级管理员 16 个：管理员 13 个 + 账号管理与审计 3 个（超集关系）。 */
+    /** 超级管理员 17 个：管理员 14 个 + 账号管理与审计 3 个（超集关系）。 */
     public static final List<String> SUPER_ADMIN = List.of(
             "auth:login", "auth:logout", "auth:me",
             "item:read-public", "item:read-detail", "dict:read", "help:read",
             "review:list", "review:approve", "review:reject", "review:batch",
             "item:takedown", "item:read-full",
+            "claim:read",
             "admin:create", "admin:list", "audit:read"
     );
 

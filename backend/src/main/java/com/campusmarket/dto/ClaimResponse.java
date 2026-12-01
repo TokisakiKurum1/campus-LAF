@@ -1,6 +1,7 @@
 package com.campusmarket.dto;
 
 import com.campusmarket.entity.Claim;
+import com.campusmarket.service.OrderStatusMachine;
 import com.fasterxml.jackson.annotation.JsonFormat;
 
 import java.time.LocalDateTime;
@@ -16,9 +17,26 @@ public record ClaimResponse(
         Long itemId,
         Long claimantId,
         String status,
+        String statusLabel,
         String featureDesc,
+        String rejectReason,
+        String cancelReason,
+        String invalidReason,
         @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
-        LocalDateTime createdAt
+        LocalDateTime expireAt,
+        @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
+        LocalDateTime acceptedAt,
+        @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
+        LocalDateTime publisherConfirmedAt,
+        @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
+        LocalDateTime claimantConfirmedAt,
+        @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
+        LocalDateTime completedAt,
+        boolean autoCompleted,
+        @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
+        LocalDateTime createdAt,
+        @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "Asia/Shanghai")
+        LocalDateTime updatedAt
 ) {
 
     public static ClaimResponse from(Claim claim) {
@@ -27,8 +45,19 @@ public record ClaimResponse(
                 claim.getItemId(),
                 claim.getClaimantId(),
                 claim.getStatus(),
+                OrderStatusMachine.label(claim.getStatus()),
                 claim.getFeatureDesc(),
-                claim.getCreatedAt()
+                claim.getRejectReason(),
+                claim.getCancelReason(),
+                claim.getInvalidReason(),
+                claim.getExpireAt(),
+                claim.getAcceptedAt(),
+                claim.getPublisherConfirmedAt(),
+                claim.getClaimantConfirmedAt(),
+                claim.getCompletedAt(),
+                claim.isAutoCompleted(),
+                claim.getCreatedAt(),
+                claim.getUpdatedAt()
         );
     }
 }

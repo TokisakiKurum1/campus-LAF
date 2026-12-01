@@ -2,8 +2,10 @@ package com.campusmarket.controller;
 
 import com.campusmarket.entity.AppUser;
 import com.campusmarket.repository.AppUserRepository;
+import com.campusmarket.repository.AuditLogRepository;
 import com.campusmarket.repository.CategoryRepository;
 import com.campusmarket.repository.ClaimRepository;
+import com.campusmarket.repository.ClaimReviewRepository;
 import com.campusmarket.repository.ItemRepository;
 import com.campusmarket.repository.LocationRepository;
 import com.jayway.jsonpath.JsonPath;
@@ -51,6 +53,10 @@ class AuthControllerTest {
     private LocationRepository locationRepository;
     @MockitoBean
     private ClaimRepository claimRepository;
+    @MockitoBean
+    private ClaimReviewRepository claimReviewRepository;
+    @MockitoBean
+    private AuditLogRepository auditLogRepository;
 
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
 
@@ -67,7 +73,7 @@ class AuthControllerTest {
     }
 
     @Test
-    @DisplayName("POST /api/auth/register 成功：返回学生角色与 27 个权限点，响应里没有 passwordHash")
+    @DisplayName("POST /api/auth/register 成功：返回学生角色与 28 个权限点，响应里没有 passwordHash")
     void shouldRegister() throws Exception {
         when(appUserRepository.existsByStudentNo("2024002")).thenReturn(false);
         when(appUserRepository.save(any(AppUser.class))).thenAnswer(invocation -> {
@@ -84,7 +90,7 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.studentNo").value("2024002"))
                 .andExpect(jsonPath("$.data.role").value("STUDENT"))
-                .andExpect(jsonPath("$.data.permissions.length()").value(27))
+                .andExpect(jsonPath("$.data.permissions.length()").value(28))
                 .andExpect(jsonPath("$.data.passwordHash").doesNotExist())
                 .andExpect(jsonPath("$.data.password").doesNotExist());
     }
@@ -123,7 +129,7 @@ class AuthControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.studentNo").value("2024001"))
-                .andExpect(jsonPath("$.data.permissions.length()").value(27));
+                .andExpect(jsonPath("$.data.permissions.length()").value(28));
     }
 
     @Test

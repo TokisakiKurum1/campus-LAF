@@ -45,6 +45,13 @@
 - `dto/ItemCreateRequest`、`dto/ClaimResponse`、`dto/RoleUpdateRequest`
 - `src/test/resources/application-test.yml`：`test` profile 连 `campus_laf_test`，并覆盖 `spring.autoconfigure.exclude` 把 DataSource/JPA 自动配置放回来
 - `PermissionIntegrationTest`（7 例）：未登录 401/40101、学生审核 403/40301、跨人改信息 403/10007、管理员发布 403/40301、学生改角色 403/40301、伪造令牌 401/40103 与过期令牌 401/40102、跨人看认领单 403/10007；后端测试合计 31 个用例全部通过
+- `backend/src/main/resources/db/migration/V4__claim_review.sql`：`claim_review` 表（`claim_id` 唯一、评分 `CHECK 1~5`、四个外键），支撑"每条认领单只能评价一次"
+- `com.campusmarket.entity.ClaimReview` 与 `repository/ClaimReviewRepository`（`existsByClaimId`、按被评价人倒序分页）
+- `dto/ReviewCreateRequest`（`@NotNull @Min(1) @Max(5)`、内容 ≤200 字）、`dto/ReviewResponse`（含评价人昵称与时间）
+- `service/EvaluationService` / `impl/EvaluationServiceImpl`：只有申请人能评价、仅"已完成"可评、重复评价 `40903`、不能评价自己（MySQL 8.0.29 不允许 CHECK 引用带级联外键的列，改在服务层兜底）
+- `controller/EvaluationController`：`POST /api/claims/{id}/reviews`（`evaluation:create`）、`GET /api/users/{id}/reviews`（公开分页，匿名可访问）
+- 权限点新增 `evaluation:create`（仅学生），权限点 36 → 37、学生 27 → 28、授权 63 → 64
+- 测试新增 `ClaimReviewCreateIntegrationTest`（8）、`PublisherReviewListIntegrationTest`（6），后端测试合计 104 个用例全部通过
 
 ### 决策
 - "已完成"认领单只允许管理员撤销，用户不可自行反悔
@@ -54,7 +61,7 @@
 - 联系方式仅在认领单被接受后对申请人与发布者可见，其余场景一律脱敏（Q3）
 - 站内约定使用结构化交接表单（时间、地点、备注），不提供聊天与留言板（Q8）
 - 交接双确认需双方都点；任一方确认后 48 小时未响应由系统自动完成并标注（Q4）
-- 图片单帖最多 10 张、单张不超过 5MB（Q7，是否强制实拍待定）
+- 图片单帖最多 10 张、单张不超过 5MB（Q7，是否强制实拍待定）；第 6 课按指令把单张下调为 2MB，见下方"失物信息模块"变更
 - 保卫处/招领点不设独立账号，由管理员代操作（Q9）
 - 管理员与超级管理员不同批人，超管进 MVP（Q11）
 - 账号注销后数据保留 72 小时再清理（Q12，跨月举证能力弱，已标注风险）
@@ -74,6 +81,18 @@
 - 安全层错误码沿用 5 位体系：未认证 `40101`、权限不足 `40301`、非本人 `10007`，不引入 4 位短码；`docs/02-架构.md` 5.2 是唯一编号源，前端只需按 code 判断
 - 前端菜单的「商品/订单」沿用 Q13 命名落为「失物信息/认领」：学生看到「我的失物信息」「我的认领」，管理员看到「信息审核」「用户管理」，避免界面出现与本域不符的电商词汇
 - 用户管理入口只对超级管理员显示（`admin:list` 本就只授予超管），管理员保留「信息审核」，前端可见性与 `docs/04-权限.md` 权限矩阵对齐——菜单可以少显示，权限判定仍以服务端为准
+- 失物信息的状态流转集中到 `service/ItemStatusMachine` 一张配置表（11 个动作 × 18 条边），Service 不再写散落的 if 判断；非法流转统一抛 40901（对应需求里的 code 2001）
+- 图片上传的业务上限定为单张 2MB（Q7 原为 5MB，本轮按指令下调），容器 `multipart` 上限 10MB 只作兜底，超限一律返回 `10008` 而不是 500
+- 认领（订单）模块按"竞单"语义实现：**发起申请不改信息状态**（保持已公开），只有发布者确认时信息才变"认领中"；这样多个申请可以同时存在，符合"先到先得、由发布者挑选"的线下事实
+- 接受一条认领后，其余待处理申请置为**已取消**（`cancel_reason` 记"该信息已被其他申请人确认"）而不是"已失效"：申请人主动撤回与被动落选都属"取消"，"失效"只留给超时与信息下架等系统原因
+- 管理员与超管只增授只读 `claim:read`，`claim:create/accept/...` 等写操作一律不授予，保持"管理员不参与交易"红线
+- 认领单超时任务默认只在 `dev` 开启（`app.scheduler.enabled`），测试与生产默认关闭，避免测试上下文被后台线程干扰、生产按需显式打开
+- 评价权限点用新前缀 `evaluation:create` 而不是 `review:*`：后者已被"审核"占用（`review:list/approve/reject/batch`），同名会让"审核失物信息"与"评价发布者"混成一个权限
+- 评价只对"已完成"认领单开放、且只有申请人能评，发布者不反向评价——先按"买家评价卖家"单边模型落地，双盲评价留给 P1
+- "不能评价自己"没有建数据库 CHECK：MySQL 8.0.29 报 3823（`CHECK` 不能引用带 `ON UPDATE CASCADE` 外键的列），实测建表直接失败，改由服务层判断
+- `claim_review.rating` 用 `INT` 而非 `TINYINT`：Hibernate 把 `Integer` 校验成 `INTEGER`，`TINYINT` 会让 `ddl-auto=validate` 启动失败
+- 并发防重以数据库唯一索引为准：Service 层"先查后插"只负责友好提示，真正兜底靠唯一索引 + 捕获 `DataIntegrityViolationException` 转 `40903`，不让竞态穿透成 `50002`
+- 状态写入一律经状态机（含系统联动）：下架导致的认领单失效也走 `OrderStatusMachine.INVALIDATE`，代码里不出现裸状态字符串
 
 ### 变更
 - `docs/02-状态机.md` 重命名为 `docs/03-状态机.md`，02 号让位给架构文档（按课程顺序）
@@ -110,3 +129,29 @@
 - `ItemService` 接口新增 `create(...)`，`ItemServiceImpl#create` 统一落 `PENDING_REVIEW`，等管理员审核后再公开
 - 三个 `local` profile 的接口测试补 `@MockitoBean ClaimRepository`，避免新增 `ClaimService` 后测试上下文缺 Bean
 - 越权测试的错误码按项目五位体系断言：需求里的 1002 映射为 401xx、1003 映射为 `40301`（接口权限）或 `10007`（非本人数据）
+- `skills/api-testing/SKILL.md`：接口自动测试规范——何时该写、两档测试（mock / 真库）的判定口诀、4+1 用例矩阵与错误码对照、测试库与数据隔离约定、可直接照抄的 `ItemCreateIntegrationTest` 骨架、交付输出与汇报模板、本项目实测 6 个坑、8 条自查清单
+- `ItemCreateIntegrationTest`（4 例）与 `ReviewApproveIntegrationTest`（2 例）：按上述规范样例化，覆盖「正常 / 参数错误 / 未登录 / 无权限」与「状态不允许且回查数据未被改动」，后端测试合计 37 个用例全部通过
+- `service/ItemStatusMachine`：9 个状态、11 个动作（submit/approve/reject/offline/relist/close/reserve/release/sold/expire/revert）、18 条流转边，`next()` 校验唯一合法边；`DRAFT` 仅作内存起点，不落库（先审后发）
+- `ItemService` 补齐列表与详情：`GET /api/items` 只返回「已公开/认领中」，支持分类、关键词与 `latest` 排序（非法排序返回 `40001`）；`GET /api/items/{id}` 非公开状态返回 `40401`，联系方式统一 `maskPhone` 脱敏
+- `ItemRepository#searchPublic` / `searchPending`、`ClaimRepository#findByItemIdAndStatus`、`AuditLogRepository`
+- `ItemController` 新增 `POST /api/items/{id}/resubmit`（已驳回→待审核）与 `POST /api/items/{id}/relist`（已下架→待审核），权限点分别为 `item:resubmit-own`、`item:update-own`
+- `AdminReviewController` 按接口清单改挂 `/api/admin`：`GET /api/admin/reviews`（`review:list`）、`POST /api/admin/reviews/{itemId}/approve`、`POST /api/admin/reviews/{itemId}/reject`（`review:reject`）、`POST /api/admin/items/{id}/takedown`（`item:takedown`）
+- `ReviewService`：审核通过写 `published_at` 与 30 天 `expire_at`；驳回与下架原因必填（缺失 `40001`）；每次操作写 `audit_log`（`ITEM_APPROVE`/`ITEM_REJECT`/`ITEM_TAKEDOWN`，`detail_json` 记录 from/to）；下架同时把进行中的认领单置为已失效（`invalid_reason=ITEM_TAKEN_DOWN`，受 CHECK 约束只能用枚举值）
+- `UploadService` + `UploadController` + `WebConfig`：`POST /api/uploads/image` 校验扩展名与文件头魔数（JPEG/PNG/WEBP），单张 ≤2MB，UUID 重命名落 `uploads/`，通过 `/uploads/**` 只读访问；`application.yml` 增加 `spring.servlet.multipart` 上限与 `app.upload.dir`
+- `SecurityConfig` 放行 `GET /api/items`、`GET /api/items/*` 与 `/uploads/**`；`GlobalExceptionHandler` 新增 `MaxUploadSizeExceededException → 10008`
+- 测试新增 `ItemStatusMachineTest`（7）、`ItemQueryIntegrationTest`（6）、`ItemReviewIntegrationTest`（6）、`UploadIntegrationTest`（6），后端测试合计 63 个用例全部通过
+- 认领（订单）模块：`service/OrderStatusMachine` 10 条流转边、`ClaimService` / `ClaimServiceImpl`（发起、接受、拒绝、撤回、取消、确认、详情、我收到的、我的、两个超时批处理）、`ClaimController` 8 个接口
+- `ClaimServiceImpl#accept`：`@Transactional(rollbackFor = Exception.class)` + `ItemRepository#findByIdForUpdate`（`@Lock(PESSIMISTIC_WRITE)`）锁信息行，同一事务内完成 认领单→已接受、信息→认领中、其余待处理申请→已取消；数据库层 `uk_claim_active_item` 生成列唯一索引兜底
+- `repository/ClaimRepository` 新增：`findByItemIdAndStatusIn`（含分页版）、`findByClaimantId`、`findReceivedByPublisher`（join item 按发布者反查）、`findByStatusAndExpireAtBefore`、两个 `*ConfirmedAtBefore`
+- `config/SchedulingConfig`（`@EnableScheduling`）+ `service/ClaimExpiryJob`（`@Scheduled(fixedRate = 600_000)`，`@ConditionalOnProperty` 由 `app.scheduler.enabled` 控制）：超 48h 未处理 → 已失效（TIMEOUT），一方确认后 48h 未响应 → 自动完成并置 `auto_completed`
+- `dto/ClaimCreateRequest`、`dto/CancelRequest`，`dto/ClaimResponse` 扩展为完整视图（含 `statusLabel`、双方确认时间、失效/取消原因、`autoCompleted`）
+- `RoleAuthority` 给 `ADMIN` / `SUPER_ADMIN` 增授只读 `claim:read`（处理冒领纠纷查看详情）；授权总数 61 → 63，管理员 13 → 14、超管 16 → 17
+- 测试新增 `OrderStatusMachineTest`（17）、`ClaimFlowIntegrationTest`（10，含"两个买家同时申请、发布者确认其一后另一个自动取消"），后端测试合计 90 个用例全部通过
+- 文档按实现回写：`docs/01-需求.md` §4.1「已公开→认领中」改为由**发布者确认**触发、§4.2 与 §4.3 第 3 条改为其余申请"已取消"、验收标准 11 同步；`docs/03-状态机.md` 两张流转表与并发规则同步；`docs/05-接口清单.md` 发起认领限定"已公开"、接受认领说明补充悲观锁与生成列兜底、§8.1/§8.2 增补自动取消行；`docs/04-权限.md` 矩阵与合计数改为管理员 14 / 超管 17、红线增加 `claim:read` 只读例外
+- 评价模块文档同步：`docs/05-接口清单.md` 第 5 节新增"提交评价""查看某人收到的评价"两行；`docs/04-权限.md` 权限点 36 → 37、学生 27 → 28、§4.4 增两条接口、§6.2 记 v1.3；`docs/06-数据模型.md` 第 0 节新增第 15 张表与 2.13 节（含两条 MySQL 限制说明）
+- `V4__claim_review.sql` 在 test 库首次执行失败（3823），清理 `flyway_schema_history` 中 `success=0` 的失败行后重跑；`rating` 由 `TINYINT` 改为 `INT` 以通过 `ddl-auto=validate`
+- `SecurityConfig` 放行 `GET /api/users/*/reviews`，与 `GET /api/items/**` 同属公开浏览面
+- `skills/code-review/SKILL.md`：代码审查规范——8 个审查维度、P0–P3 严重度、6 条硬性规则、输出格式（问题表 → 已修 → 未修 → 验证）与 8 条自查清单
+- 审查修复（失物信息 / 认领单 / 评价三模块）：`ReviewServiceImpl#takedown` 下架联动改走 `OrderStatusMachine.next(..., INVALIDATE)`，不再直写 `"EXPIRED"` 字符串；`ClaimServiceImpl#create` 改用 `findByIdForUpdate` 锁信息行并捕获唯一索引冲突转 `40903`；`ClaimServiceImpl#accept` 增加 `expireAt` 过期校验（不依赖定时任务）；`ClaimServiceImpl#mine` 校验 `role` 只能是 `buyer` / `seller`；`autoCompleteOverdue` 不再回填假的确认时间；`ItemServiceImpl#submit` 重新提交时清空 `rejectReason`；`EvaluationServiceImpl#create` 捕获重复评价的唯一索引冲突转 `40903`
+- 测试新增 2 例（`ClaimFlowIntegrationTest`）：接受已超时申请 → `409/40901`；我的认领单 `role` 非法 → `400/40001`；后端测试合计 106 个用例全部通过
+- 已知未修（记录在审查报告）：缺"信息 30 天自动过期"定时任务（`ItemStatusMachine.Action.EXPIRE` 无调用方）；`CLAIMING` 状态编辑回待审核与已接受认领单冲突；下架只失效待处理认领单、未处理已接受；`ItemRepository` JPQL 硬编码状态字符串

@@ -28,3 +28,8 @@ spring:
 logging:
   level:
     com.campusmarket: debug
+
+# 开发环境打开认领单超时任务（每 10 分钟扫描一次）
+app:
+  scheduler:
+    enabled: true

@@ -16,6 +16,12 @@ spring:
     enabled: true
     locations: classpath:db/migration
     baseline-on-migrate: true
+  # 容器层只做粗粒度兜底（真正 2MB 的业务上限在 UploadServiceImpl 里校验，
+  # 这样超限时返回的是项目统一错误码 10008，而不是容器异常）。
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: Asia/Shanghai
@@ -34,6 +40,13 @@ app:
   jwt:
     secret: ${JWT_SECRET:}
     expires-minutes: ${JWT_EXPIRES_MINUTES:120}
+  # 上传图片的落盘目录，生产环境用绝对路径挂载数据盘
+  upload:
+    dir: ${UPLOAD_DIR:uploads}
+  # 定时任务开关：默认关闭，只有 dev 环境打开（见 application-dev.yml）。
+  # 关闭时 ClaimExpiryJob 不会被注册，测试上下文不会启动后台线程。
+  scheduler:
+    enabled: false
 
 ---
 # 默认 profile（未显式激活 dev）不连接数据库：

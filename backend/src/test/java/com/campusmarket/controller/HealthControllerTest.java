@@ -1,8 +1,10 @@
 package com.campusmarket.controller;
 
 import com.campusmarket.repository.AppUserRepository;
+import com.campusmarket.repository.AuditLogRepository;
 import com.campusmarket.repository.CategoryRepository;
 import com.campusmarket.repository.ClaimRepository;
+import com.campusmarket.repository.ClaimReviewRepository;
 import com.campusmarket.repository.ItemRepository;
 import com.campusmarket.repository.LocationRepository;
 import org.junit.jupiter.api.DisplayName;
@@ -38,6 +40,10 @@ class HealthControllerTest {
     private LocationRepository locationRepository;
     @MockitoBean
     private ClaimRepository claimRepository;
+    @MockitoBean
+    private ClaimReviewRepository claimReviewRepository;
+    @MockitoBean
+    private AuditLogRepository auditLogRepository;
 
     @Test
     @DisplayName("GET /api/health 返回 code=0、status=up 与格式化时间")
@@ -53,7 +59,8 @@ class HealthControllerTest {
     @Test
     @DisplayName("未放行的接口在未登录时返回 401 且响应体仍是 ApiResponse")
     void shouldRejectAnonymousOnProtectedPath() throws Exception {
-        mockMvc.perform(get("/api/items"))
+        // /api/items 列表已对游客开放，这里换成需要登录的 /api/auth/me
+        mockMvc.perform(get("/api/auth/me"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value(40101))
                 .andExpect(jsonPath("$.message").isNotEmpty());

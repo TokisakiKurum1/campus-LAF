@@ -5,17 +5,20 @@ import com.campusmarket.common.ErrorCode;
 import com.campusmarket.dto.ItemCreateRequest;
 import com.campusmarket.dto.ItemResponse;
 import com.campusmarket.dto.ItemUpdateRequest;
+import com.campusmarket.dto.PageResponse;
 import com.campusmarket.entity.Item;
 import com.campusmarket.repository.CategoryRepository;
 import com.campusmarket.repository.ItemRepository;
 import com.campusmarket.repository.LocationRepository;
 import com.campusmarket.service.ItemService;
+import com.campusmarket.service.ItemStatusMachine;
+import com.campusmarket.service.ItemStatusMachine.Action;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.Set;
 
 /**
  * 失物信息业务实现。
@@ -25,8 +28,8 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class ItemServiceImpl implements ItemService {
 
-    /** 允许编辑的状态：待审核、已驳回、已公开。已进入认领流程的不再允许改内容。 */
-    private static final Set<String> EDITABLE_STATUSES = Set.of("PENDING_REVIEW", "REJECTED", "PUBLISHED");
+    private static final int MAX_PAGE_SIZE = 50;
+    private static final int DEFAULT_PAGE_SIZE = 20;
 
     private final ItemRepository itemRepository;
     private final CategoryRepository categoryRepository;
@@ -52,8 +55,8 @@ public class ItemServiceImpl implements ItemService {
         item.setEventTime(request.eventTime());
         item.setContactName(request.contactName().trim());
         item.setContactPhone(request.contactPhone().trim());
-        // 先审后发：新发布一律待审核，管理员通过后才进入公开列表
-        item.setStatus("PENDING_REVIEW");
+        // 先审后发：草稿态走状态机的 SUBMIT 落到"待审核"，不直接写状态字符串
+        item.setStatus(ItemStatusMachine.next(ItemStatusMachine.DRAFT, Action.SUBMIT));
 
         return ItemResponse.from(itemRepository.saveAndFlush(item));
     }
@@ -61,18 +64,7 @@ public class ItemServiceImpl implements ItemService {
     @Override
     @Transactional
     public ItemResponse update(Long id, ItemUpdateRequest request, Long currentUserId) {
-        Item item = itemRepository.findById(id)
-                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "失物信息不存在"));
-
-        // 数据权限：只能改自己的。这里不做"管理员也放行"的开口，管理员不参与交易。
-        if (!item.getPublisherId().equals(currentUserId)) {
-            log.warn("越权修改被拒绝：itemId={}, ownerId={}, currentUserId={}", id, item.getPublisherId(), currentUserId);
-            throw new BizException(ErrorCode.NOT_OWNER);
-        }
-
-        if (!EDITABLE_STATUSES.contains(item.getStatus())) {
-            throw new BizException(ErrorCode.STATE_CONFLICT, "当前状态不可编辑，请先关闭后重新发布");
-        }
+        Item item = requireOwned(id, currentUserId);
 
         if (!categoryRepository.existsById(request.categoryId())) {
             throw new BizException(ErrorCode.VALIDATION_FAILED, "分类不存在");
@@ -80,6 +72,9 @@ public class ItemServiceImpl implements ItemService {
         if (!locationRepository.existsById(request.locationId())) {
             throw new BizException(ErrorCode.VALIDATION_FAILED, "地点不存在");
         }
+
+        // 公开字段变更必须重审：状态机不允许的状态（如已归还/已下架）会在这里抛 40901
+        item.setStatus(ItemStatusMachine.next(item.getStatus(), Action.REVERT_TO_REVIEW));
 
         item.setTitle(request.title().trim());
         item.setDescription(request.description().trim());
@@ -92,5 +87,77 @@ public class ItemServiceImpl implements ItemService {
         // 用 saveAndFlush：@UpdateTimestamp 在 flush 时才写入，直接 save 会让响应里的 updatedAt 还是旧值。
         Item saved = itemRepository.saveAndFlush(item);
         return ItemResponse.from(saved);
+    }
+
+    @Override
+    @Transactional
+    public ItemResponse submit(Long id, Long currentUserId) {
+        Item item = requireOwned(id, currentUserId);
+        item.setStatus(ItemStatusMachine.next(item.getStatus(), Action.SUBMIT));
+        // 重新提交时清掉上一次的驳回原因，避免"待审核"的信息还挂着旧的驳回文案
+        item.setRejectReason(null);
+        return ItemResponse.from(itemRepository.saveAndFlush(item));
+    }
+
+    @Override
+    @Transactional
+    public ItemResponse relist(Long id, Long currentUserId) {
+        Item item = requireOwned(id, currentUserId);
+        item.setStatus(ItemStatusMachine.next(item.getStatus(), Action.RELIST));
+        return ItemResponse.from(itemRepository.saveAndFlush(item));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ItemResponse detail(Long id) {
+        Item item = itemRepository.findById(id)
+                .filter(found -> ItemStatusMachine.PUBLIC_STATUSES.contains(found.getStatus()))
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "失物信息不存在或已下架"));
+        return ItemResponse.fromMasked(item);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<ItemResponse> listPublic(int page, int pageSize, Long categoryId, String keyword, String sort) {
+        if (sort != null && !sort.isBlank() && !"latest".equals(sort)) {
+            throw new BizException(ErrorCode.VALIDATION_FAILED, "暂不支持该排序方式");
+        }
+
+        PageRequest pageable = PageRequest.of(
+                normalizePage(page),
+                normalizePageSize(pageSize),
+                Sort.by(Sort.Direction.DESC, "publishedAt").and(Sort.by(Sort.Direction.DESC, "id"))
+        );
+
+        return PageResponse.of(
+                itemRepository.searchPublic(categoryId, normalizeKeyword(keyword), pageable),
+                ItemResponse::fromMasked
+        );
+    }
+
+    private Item requireOwned(Long id, Long currentUserId) {
+        Item item = itemRepository.findById(id)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "失物信息不存在"));
+
+        if (!item.getPublisherId().equals(currentUserId)) {
+            log.warn("越权操作被拒绝：itemId={}, ownerId={}, currentUserId={}", id, item.getPublisherId(), currentUserId);
+            throw new BizException(ErrorCode.NOT_OWNER);
+        }
+        return item;
+    }
+
+    static int normalizePage(int page) {
+        return page < 1 ? 0 : page - 1;
+    }
+
+    static int normalizePageSize(int pageSize) {
+        if (pageSize < 1) {
+            return DEFAULT_PAGE_SIZE;
+        }
+        return Math.min(pageSize, MAX_PAGE_SIZE);
+    }
+
+    static String normalizeKeyword(String keyword) {
+        return keyword == null || keyword.isBlank() ? null : keyword.trim();
     }
 }

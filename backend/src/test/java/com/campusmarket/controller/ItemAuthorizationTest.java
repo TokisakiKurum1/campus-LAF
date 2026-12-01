@@ -3,8 +3,10 @@ package com.campusmarket.controller;
 import com.campusmarket.entity.AppUser;
 import com.campusmarket.entity.Item;
 import com.campusmarket.repository.AppUserRepository;
+import com.campusmarket.repository.AuditLogRepository;
 import com.campusmarket.repository.CategoryRepository;
 import com.campusmarket.repository.ClaimRepository;
+import com.campusmarket.repository.ClaimReviewRepository;
 import com.campusmarket.repository.ItemRepository;
 import com.campusmarket.repository.LocationRepository;
 import com.campusmarket.security.JwtService;
@@ -57,6 +59,10 @@ class ItemAuthorizationTest {
     private LocationRepository locationRepository;
     @MockitoBean
     private ClaimRepository claimRepository;
+    @MockitoBean
+    private ClaimReviewRepository claimReviewRepository;
+    @MockitoBean
+    private AuditLogRepository auditLogRepository;
 
     private AppUser user(long id, String studentNo, String role) {
         AppUser user = new AppUser();

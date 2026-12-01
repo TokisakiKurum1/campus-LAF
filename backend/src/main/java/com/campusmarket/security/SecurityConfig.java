@@ -2,6 +2,7 @@ package com.campusmarket.security;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -44,6 +45,12 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/health", "/api/auth/register", "/api/auth/login").permitAll()
+                        // 浏览类接口对游客开放：列表只返回公开信息，详情已脱敏
+                        .requestMatchers(HttpMethod.GET, "/api/items", "/api/items/*").permitAll()
+                        // 某人收到的评价是公开信息，不含联系方式
+                        .requestMatchers(HttpMethod.GET, "/api/users/*/reviews").permitAll()
+                        // 上传目录是公开的静态资源，图片本身不含隐私信息；路径用 UUID，不可枚举
+                        .requestMatchers("/uploads/**").permitAll()
                         .anyRequest().authenticated())
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)

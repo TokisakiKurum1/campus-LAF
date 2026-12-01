@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.stream.Collectors;
@@ -86,6 +87,13 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleDataIntegrity(DataIntegrityViolationException ex) {
         log.error("数据库约束异常", ex);
         return build(ErrorCode.DATABASE_ERROR, ErrorCode.DATABASE_ERROR.getMessage());
+    }
+
+    /** 容器层文件大小上限：统一返回业务错误码，避免前端收到裸 500。 */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMaxUploadSize(MaxUploadSizeExceededException ex) {
+        log.warn("上传文件超出容器上限: {}", ex.getMessage());
+        return build(ErrorCode.IMAGE_LIMIT_EXCEEDED, "图片不能超过 2MB");
     }
 
     /** 兜底：不把异常类型、SQL、堆栈暴露给调用方。 */
