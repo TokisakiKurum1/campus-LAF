@@ -18,6 +18,11 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:8080',
         changeOrigin: true
+      },
+      // 图片由后端静态目录提供，开发时同样走代理，避免 <img src="/uploads/..."> 404
+      '/uploads': {
+        target: 'http://localhost:8080',
+        changeOrigin: true
       }
     }
   }

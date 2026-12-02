@@ -5,6 +5,7 @@ import com.campusmarket.common.ErrorCode;
 import com.campusmarket.dto.ItemResponse;
 import com.campusmarket.dto.ItemUpdateRequest;
 import com.campusmarket.entity.Item;
+import com.campusmarket.repository.AttachmentRepository;
 import com.campusmarket.repository.CategoryRepository;
 import com.campusmarket.repository.ItemRepository;
 import com.campusmarket.repository.LocationRepository;
@@ -38,12 +39,14 @@ class ItemServiceImplTest {
     private CategoryRepository categoryRepository;
     @Mock
     private LocationRepository locationRepository;
+    @Mock
+    private AttachmentRepository attachmentRepository;
 
     private ItemServiceImpl itemService;
 
     @BeforeEach
     void setUp() {
-        itemService = new ItemServiceImpl(itemRepository, categoryRepository, locationRepository);
+        itemService = new ItemServiceImpl(itemRepository, categoryRepository, locationRepository, attachmentRepository);
     }
 
     private Item existingItem(long publisherId, String status) {
@@ -65,7 +68,7 @@ class ItemServiceImplTest {
 
     private ItemUpdateRequest request() {
         return new ItemUpdateRequest("新标题", "新描述", 1L, 2L,
-                LocalDateTime.now().minusHours(2), "李四", "13900002222");
+                LocalDateTime.now().minusHours(2), "李四", "13900002222", null);
     }
 
     @Test

@@ -7,6 +7,7 @@ import { createClaim, listUserReviews } from '@/api/claims'
 import { useDictStore } from '@/stores/dict'
 import { useAuthStore } from '@/stores/auth'
 import StatusTag from '@/components/StatusTag.vue'
+import ItemImage from '@/components/ItemImage.vue'
 import { formatDateTime, typeLabel } from '@/utils/format'
 
 const route = useRoute()
@@ -31,11 +32,17 @@ const canClaim = computed(
   () => item.value && item.value.status === 'PUBLISHED' && !isOwner.value && auth.role === 'STUDENT'
 )
 
+/** 图片按发布顺序展示，第一张是列表缩略图，详情里默认选中的也是第一张 */
+const images = computed(() => item.value?.images ?? [])
+const activeIndex = ref(0)
+const activeImage = computed(() => images.value[activeIndex.value] ?? '')
+
 async function fetchDetail() {
   loading.value = true
   notFound.value = false
   try {
     item.value = await getItem(route.params.id)
+    activeIndex.value = 0
     fetchReviews()
   } catch {
     notFound.value = true
@@ -121,6 +128,32 @@ onMounted(async () => {
               <el-button @click="router.push(`/items/${item.id}/edit`)">编辑</el-button>
               <el-button @click="router.push('/my/items')">管理我的发布</el-button>
             </template>
+          </div>
+        </div>
+
+        <div class="gallery">
+          <ItemImage
+            class="gallery__main"
+            :src="activeImage"
+            :alt="item.title"
+            ratio="16 / 9"
+            fit="contain"
+            :icon="item.type === 'LOST' ? '🔍' : '🎁'"
+            placeholder="发布者没有上传图片"
+          />
+          <div v-if="images.length > 1" class="gallery__thumbs">
+            <button
+              v-for="(image, index) in images"
+              :key="image"
+              type="button"
+              class="gallery__thumb"
+              :class="{ 'is-active': index === activeIndex }"
+              :aria-label="`查看第 ${index + 1} 张图片`"
+              @click="activeIndex = index"
+            >
+              <img :src="image" :alt="`${item.title} 图片 ${index + 1}`" loading="lazy" />
+            </button>
+            <span class="gallery__hint">{{ activeIndex + 1 }} / {{ images.length }}</span>
           </div>
         </div>
 
@@ -233,6 +266,53 @@ onMounted(async () => {
 .body h3 {
   margin: 18px 0 8px;
   font-size: 15px;
+}
+
+.gallery {
+  margin-bottom: 18px;
+}
+
+.gallery__main {
+  border-radius: 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  max-height: 460px;
+}
+
+.gallery__thumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.gallery__thumb {
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background: #f5f7fa;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.gallery__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.gallery__thumb.is-active {
+  border-color: var(--el-color-primary);
+}
+
+.gallery__hint {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
 .body__text {

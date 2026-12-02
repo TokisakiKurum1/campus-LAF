@@ -2,6 +2,7 @@ package com.campusmarket.controller;
 
 import com.campusmarket.entity.AppUser;
 import com.campusmarket.repository.AppUserRepository;
+import com.campusmarket.repository.AttachmentRepository;
 import com.campusmarket.repository.AuditLogRepository;
 import com.campusmarket.repository.CategoryRepository;
 import com.campusmarket.repository.ClaimRepository;
@@ -43,6 +44,9 @@ class AuthControllerTest {
 
     @MockitoBean
     private AppUserRepository appUserRepository;
+
+    @MockitoBean
+    private AttachmentRepository attachmentRepository;
 
     /** local profile 不加载 JPA，失物信息服务依赖的仓储同样需要 mock。 */
     @MockitoBean

@@ -9,6 +9,11 @@
 - 页面所需接口：`GET /api/items/mine`、`GET /api/items/mine/{id}`（`item:read-own`）、`GET /api/dict/categories`、`GET /api/dict/locations`（公开）、`GET /api/admin/users`（`admin:list`）、`GET /api/admin/permissions`（`admin:list`，数据源 `RoleAuthority`）
 - 前端支撑：`api/items.js`、`api/claims.js`、`api/admin.js`、`stores/dict.js`、`components/StatusTag.vue`、`utils/format.js`
 - `PageApiIntegrationTest`：10 例，覆盖字典匿名可读、我的发布鉴权与归属、公开详情脱敏、用户列表/权限矩阵的角色边界、`pageSize` 上限
+- 图片功能：列表卡片顶部缩略图（16:10 封面、类型角标、右上「n 张」徽标、hover 轻微放大），详情页大图 + 缩略图切换（16:9 contain、当前序号、点击切换），发布/编辑表单最多 9 张、可设封面与删除
+- `components/ItemImage.vue`：统一图片组件，`loading="lazy"` + `decoding="async"`，加载失败自动切占位块与文案
+- 图片与条目关联：`POST/PUT /api/items` 新增 `images` 数组（≤9，只接受本系统上传接口返回的 `/uploads/{uuid}.{ext}`），写入 `attachment`（`owner_type=ITEM`、`sort_order` 保序）；`ItemResponse` 新增 `images`，列表/我的发布一页一次批量查询避免 N+1
+- `ItemImageIntegrationTest`：7 例，覆盖发布带图、列表/详情带图且脱敏、编辑覆盖/保留、外链拒绝、超过 9 张拒绝；后端测试合计 192 个用例全部通过
+- dev 演示数据：`backend/uploads/` 生成 6 张演示图片，脚本 `INSERT ... SELECT ... WHERE NOT EXISTS` 为 item 2/16/17/18/31/32 各挂一张，另有一条带 2 张图的新建示例（id=51）
 - 项目骨架：`docs/`、`skills/`、`prompts/`、`frontend/` 目录，空目录以 `.gitkeep` 占位
 - `README.md`：项目简介与文档索引
 - `RULES.md`：协作与工作方式约定
@@ -208,3 +213,8 @@
 - `docker-compose.yml`：`mysql:8.0`（utf8mb4、`utf8mb4_0900_ai_ci`、`Asia/Shanghai`、`mysqladmin ping` 健康检查、`mysql-data` 数据卷、宿主 3307）+ `app`（`depends_on: condition: service_healthy`、Flyway 自动迁移、8080、`uploads` 数据卷、`bash /dev/tcp` 健康检查、显式关闭 `/api/dev` 调试入口）
 - 决策：前端在镜像构建期嵌入 JAR（不额外跑 Nginx）；口令与 JWT 密钥只从 `.env` 读取，compose 里用 `${VAR:?}` 强制校验，不用默认值；MySQL 宿主端口改 3307 以避开本机 3306
 - 文档：`README.md` 增「Docker 一键启动（MySQL + 应用）」小节
+- 图片：`ItemServiceImpl#create` 改为先校验 `images` 再落库，避免非法地址留下"幽灵"记录（测试实测：非法数组时 item 仍被写入）；`update` 以 `null` 表示不改图、空数组表示清空、数组表示整体覆盖
+- 图片：`vite.config.js` 增加 `/uploads` 代理到 `http://localhost:8080`，否则开发态缩略图 404
+- 图片：8 个 local 档测试（无 JPA）补 `@MockitoBean AttachmentRepository`；`ItemServiceImplTest` 构造参数同步
+- 图片：`frontend/dist` 重新构建（33 个文件）并复制到 `backend/src/main/resources/static/`
+- 图片：`docs/05-接口清单.md` 公开列表/详情、发布、编辑、上传四行补 `images` 语义（第一张作缩略图、≤9、外链 `40001`、null/空数组/覆盖）

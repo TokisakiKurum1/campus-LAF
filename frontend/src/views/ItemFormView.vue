@@ -2,10 +2,14 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { createItem, getMyItem, updateItem } from '@/api/items'
+import { createItem, getMyItem, updateItem, uploadImage } from '@/api/items'
 import { useDictStore } from '@/stores/dict'
 import { useAuthStore } from '@/stores/auth'
 import { ITEM_TYPES } from '@/utils/format'
+
+const MAX_IMAGES = 9
+const MAX_IMAGE_SIZE = 2 * 1024 * 1024
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 
 const route = useRoute()
 const router = useRouter()
@@ -25,8 +29,12 @@ const form = reactive({
   eventTime: '',
   description: '',
   contactName: '',
-  contactPhone: ''
+  contactPhone: '',
+  /** 图片地址列表，第一张作为列表封面；顺序即展示顺序 */
+  images: []
 })
+
+const uploading = ref(false)
 
 const rules = {
   type: [{ required: true, message: '请选择信息类型', trigger: 'change' }],
@@ -60,7 +68,8 @@ async function loadForEdit() {
       eventTime: data.eventTime,
       description: data.description,
       contactName: data.contactName,
-      contactPhone: data.contactPhone
+      contactPhone: data.contactPhone,
+      images: data.images ?? []
     })
   } catch {
     ElMessage.error('信息不存在或无权编辑')
@@ -68,6 +77,43 @@ async function loadForEdit() {
   } finally {
     loading.value = false
   }
+}
+
+/**
+ * el-upload 的自定义上传：前端先做一次大小与类型预检，再交给后端
+ * /api/uploads/image（后端还会校验扩展名、文件头魔数与 2MB 上限）。
+ */
+async function uploadRequest(options) {
+  const file = options.file
+  if (form.images.length >= MAX_IMAGES) {
+    ElMessage.warning(`最多上传 ${MAX_IMAGES} 张图片`)
+    return
+  }
+  if (file.size > MAX_IMAGE_SIZE) {
+    ElMessage.error('单张图片不能超过 2MB')
+    return
+  }
+  if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+    ElMessage.error('只支持 JPG、PNG、WebP 格式')
+    return
+  }
+  uploading.value = true
+  try {
+    const data = await uploadImage(file)
+    form.images.push(data.url)
+    ElMessage.success('图片已上传，第一张会作为列表封面')
+  } finally {
+    uploading.value = false
+  }
+}
+
+function setCover(index) {
+  const [image] = form.images.splice(index, 1)
+  form.images.unshift(image)
+}
+
+function removeImage(index) {
+  form.images.splice(index, 1)
 }
 
 async function submit() {
@@ -173,6 +219,34 @@ onMounted(async () => {
           />
         </el-form-item>
 
+        <el-form-item label="物品图片">
+          <div class="images">
+            <div v-for="(image, index) in form.images" :key="image" class="images__item">
+              <img :src="image" :alt="`物品图片 ${index + 1}`" />
+              <span v-if="index === 0" class="images__cover">封面</span>
+              <div class="images__ops">
+                <el-button v-if="index > 0" link size="small" @click="setCover(index)">设为封面</el-button>
+                <el-button link type="danger" size="small" @click="removeImage(index)">删除</el-button>
+              </div>
+            </div>
+
+            <el-upload
+              v-if="form.images.length < MAX_IMAGES"
+              :show-file-list="false"
+              :http-request="uploadRequest"
+              accept="image/jpeg,image/png,image/webp"
+              :disabled="uploading"
+            >
+              <div class="images__add" :class="{ 'is-loading': uploading }">
+                <span>{{ uploading ? '上传中…' : '＋' }}</span>
+              </div>
+            </el-upload>
+          </div>
+          <div class="form__hint">
+            最多 {{ MAX_IMAGES }} 张，单张不超过 2MB，支持 JPG / PNG / WebP；第一张作为列表缩略图。
+          </div>
+        </el-form-item>
+
         <el-form-item label="联系人" prop="contactName">
           <el-input v-model="form.contactName" maxlength="40" class="form__control" />
         </el-form-item>
@@ -216,5 +290,78 @@ onMounted(async () => {
   margin-top: 4px;
   font-size: 12px;
   color: var(--el-text-color-secondary);
+}
+
+.images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.images__item {
+  position: relative;
+  width: 104px;
+  height: 104px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--el-border-color-lighter);
+  background: #f5f7fa;
+}
+
+.images__item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.images__cover {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 11px;
+  color: #fff;
+  background: var(--el-color-primary);
+}
+
+.images__ops {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px 0;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.images__ops :deep(.el-button) {
+  color: #fff;
+  font-size: 12px;
+}
+
+.images__add {
+  width: 104px;
+  height: 104px;
+  border-radius: 10px;
+  border: 1px dashed var(--el-border-color);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  color: var(--el-text-color-placeholder);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.images__add:hover {
+  border-color: var(--el-color-primary);
+  color: var(--el-color-primary);
+}
+
+.images__add.is-loading {
+  font-size: 12px;
+  cursor: wait;
 }
 </style>

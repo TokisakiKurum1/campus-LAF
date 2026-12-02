@@ -1,6 +1,7 @@
 package com.campusmarket.controller;
 
 import com.campusmarket.repository.AppUserRepository;
+import com.campusmarket.repository.AttachmentRepository;
 import com.campusmarket.repository.AuditLogRepository;
 import com.campusmarket.repository.CategoryRepository;
 import com.campusmarket.repository.ClaimRepository;
@@ -32,6 +33,9 @@ class RequestBodySizeLimitIntegrationTest {
 
     @MockitoBean
     private AppUserRepository appUserRepository;
+
+    @MockitoBean
+    private AttachmentRepository attachmentRepository;
     @MockitoBean
     private ItemRepository itemRepository;
     @MockitoBean

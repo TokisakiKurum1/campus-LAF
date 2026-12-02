@@ -5,6 +5,7 @@ import { listItems } from '@/api/items'
 import { useDictStore } from '@/stores/dict'
 import { useAuthStore } from '@/stores/auth'
 import StatusTag from '@/components/StatusTag.vue'
+import ItemImage from '@/components/ItemImage.vue'
 import { ITEM_TYPES, formatDateTime, fromNow, typeLabel } from '@/utils/format'
 
 const router = useRouter()
@@ -139,26 +140,48 @@ onMounted(async () => {
           :key="item.id"
           shadow="hover"
           class="card"
+          :body-style="{ padding: '0' }"
           @click="router.push(`/items/${item.id}`)"
         >
-          <div class="card__top">
-            <el-tag :type="item.type === 'LOST' ? 'warning' : 'success'" effect="plain" size="small">
+          <div class="card__cover">
+            <ItemImage
+              :src="item.images?.[0]"
+              :alt="item.title"
+              ratio="16 / 10"
+              fit="cover"
+              :icon="item.type === 'LOST' ? '🔍' : '🎁'"
+            />
+            <el-tag
+              class="card__type"
+              :type="item.type === 'LOST' ? 'warning' : 'success'"
+              effect="dark"
+              size="small"
+              round
+            >
               {{ typeLabel(item.type) }}
             </el-tag>
-            <StatusTag :status="item.status" />
+            <el-tag v-if="item.images?.length > 1" class="card__count" effect="dark" size="small" round>
+              {{ item.images.length }} 张
+            </el-tag>
           </div>
 
-          <h3 class="card__title">{{ item.title }}</h3>
-          <p class="card__desc">{{ item.description }}</p>
+          <div class="card__body">
+            <div class="card__top">
+              <span class="card__category">📍 {{ dict.categoryName(item.categoryId) }}</span>
+              <StatusTag :status="item.status" />
+            </div>
 
-          <div class="card__meta">
-            <span>📍 {{ dict.categoryName(item.categoryId) }}</span>
-            <span>🕒 {{ formatDateTime(item.eventTime) }}</span>
-          </div>
+            <h3 class="card__title">{{ item.title }}</h3>
+            <p class="card__desc">{{ item.description }}</p>
 
-          <div class="card__foot">
-            <span class="card__time">{{ fromNow(item.createdAt) }}</span>
-            <span class="card__link">查看详情 →</span>
+            <div class="card__meta">
+              <span>🕒 {{ formatDateTime(item.eventTime) }}</span>
+            </div>
+
+            <div class="card__foot">
+              <span class="card__time">{{ fromNow(item.createdAt) }}</span>
+              <span class="card__link">查看详情 →</span>
+            </div>
           </div>
         </el-card>
       </div>
@@ -270,6 +293,7 @@ onMounted(async () => {
 
 .card {
   cursor: pointer;
+  overflow: hidden;
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -277,11 +301,41 @@ onMounted(async () => {
   transform: translateY(-2px);
 }
 
+.card:hover :deep(.item-image__img) {
+  transform: scale(1.04);
+}
+
+.card__cover {
+  position: relative;
+}
+
+.card__type {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+}
+
+.card__count {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+.card__body {
+  padding: 14px 16px 12px;
+}
+
 .card__top {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 10px;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.card__category {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
 .card__title {
