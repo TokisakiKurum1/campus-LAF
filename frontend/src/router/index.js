@@ -9,8 +9,26 @@ const routes = [
   {
     path: '/',
     name: 'home',
-    component: () => import('@/views/HomeView.vue'),
+    component: () => import('@/views/ItemListView.vue'),
     meta: { title: '首页' }
+  },
+  {
+    path: '/items/new',
+    name: 'item-create',
+    component: () => import('@/views/ItemFormView.vue'),
+    meta: { title: '发布失物信息', requiresAuth: true, roles: ['STUDENT'] }
+  },
+  {
+    path: '/items/:id(\\d+)',
+    name: 'item-detail',
+    component: () => import('@/views/ItemDetailView.vue'),
+    meta: { title: '信息详情' }
+  },
+  {
+    path: '/items/:id(\\d+)/edit',
+    name: 'item-edit',
+    component: () => import('@/views/ItemFormView.vue'),
+    meta: { title: '编辑失物信息', requiresAuth: true, roles: ['STUDENT'] }
   },
   {
     path: '/login',

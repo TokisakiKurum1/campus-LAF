@@ -59,22 +59,36 @@ public class SecurityConfig {
                         .frameOptions(frame -> frame.deny())
                         .referrerPolicy(referrer -> referrer
                                 .policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
-                        // 纯 API：不允许任何外链资源、不允许被 iframe 嵌入、不允许表单提交
+                        // 只允许同源资源：脚本、样式、接口请求都走 self；
+                        // 图片允许 data:（Vite 会把小图内联成 data URL），样式允许 inline（Element Plus 注入行内样式）。
                         .contentSecurityPolicy(csp -> csp
-                                .policyDirectives("default-src 'none'; frame-ancestors 'none'; "
-                                        + "base-uri 'none'; form-action 'none'")))
+                                .policyDirectives("default-src 'self'; img-src 'self' data:; "
+                                        + "style-src 'self' 'unsafe-inline'; script-src 'self'; "
+                                        + "connect-src 'self'; frame-ancestors 'none'; "
+                                        + "base-uri 'self'; form-action 'self'")))
                 .authorizeHttpRequests(auth -> {
                     auth.requestMatchers("/api/health", "/api/auth/register", "/api/auth/login").permitAll();
                     if (debugResetEnabled) {
                         // 仅在 test/dev 且配置打开时存在，见 DevLoginAttemptController
                         auth.requestMatchers("/api/dev/**").permitAll();
                     }
-                    // 浏览类接口对游客开放：列表只返回公开信息，详情已脱敏
-                    auth.requestMatchers(HttpMethod.GET, "/api/items", "/api/items/*").permitAll();
+                    // 浏览类接口对游客开放：列表只返回公开信息，详情已脱敏。
+                    // 详情用 {id:[0-9]+} 收窄，避免以后新增 /api/items/mine 之类的本人接口被这条通配放行。
+                    auth.requestMatchers(HttpMethod.GET, "/api/items", "/api/items/{id:[0-9]+}").permitAll();
+                    // 分类与地点字典：发布表单和筛选下拉要在未登录时也能取
+                    auth.requestMatchers(HttpMethod.GET, "/api/dict/**").permitAll();
                     // 某人收到的评价是公开信息，不含联系方式
                     auth.requestMatchers(HttpMethod.GET, "/api/users/*/reviews").permitAll();
                     // 上传目录是公开的静态资源，图片本身不含隐私信息；路径用 UUID，不可枚举
                     auth.requestMatchers("/uploads/**").permitAll();
+                    // 生产环境由后端托管 Vue 打包产物：静态资源与前端路由必须匿名可读，
+                    // 否则刷新页面会被 401 拦掉。数据仍由 /api/** 保护，页面跳转由 vue-router 负责。
+                    auth.requestMatchers(HttpMethod.GET,
+                            "/index.html", "/assets/**", "/favicon.svg", "/favicon.ico").permitAll();
+                    auth.requestMatchers(HttpMethod.GET,
+                            "/", "/login", "/register", "/403", "/my/**", "/admin/**").permitAll();
+                    // 前端业务页（详情/发布/编辑）刷新时同样要能拿到 index.html，数据仍由 /api/** 保护
+                    auth.requestMatchers(HttpMethod.GET, "/items/**").permitAll();
                     auth.anyRequest().authenticated();
                 })
                 .httpBasic(AbstractHttpConfigurer::disable)

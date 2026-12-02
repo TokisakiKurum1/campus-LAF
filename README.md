@@ -72,10 +72,7 @@ npm install
 npm run dev      # 启动 Vite，监听 5173
 ```
 
-启动后打开 <http://localhost:5173/>，首页会自动请求 `/api/health`（经 Vite 代理到 8080）：
-
-- 后端已启动：页面显示「后端已连接（Spring Boot 4.1.11）」
-- 后端未启动：页面显示「后端未连接」，可点「重新检测」重试
+启动后打开 <http://localhost:5173/>，首页会请求 `GET /api/items` 展示公开信息；后端未启动时列表为空并提示错误。
 
 约定：`vite.config.js` 把 `/api` 代理到 `http://localhost:8080`；`src/utils/request.js` 统一解包 `{ code, message, data }`，`code !== 0` 时用 `ElMessage` 弹出错误提示。
 
@@ -83,19 +80,72 @@ npm run dev      # 启动 Vite，监听 5173
 
 | 路由 | 说明 | 权限 |
 |---|---|---|
+| `/` | 首页：公开信息卡片流、关键词/分类筛选、分页、发布入口 | 公开 |
+| `/items/:id` | 信息详情：完整字段、发布者收到的评价、发起认领 | 公开（认领需登录） |
+| `/items/new`、`/items/:id/edit` | 发布 / 编辑失物信息，提交后进入待审核 | 学生 |
 | `/login` | 学号 + 密码登录，成功后写入 token | 游客 |
 | `/register` | 注册（学号 7–12 位数字、昵称 2–20 字、密码含字母与数字），成功后自动登录 | 游客 |
-| `/my/items`、`/my/claims` | 我的失物信息、我的认领（占位页） | 学生 |
-| `/admin/reviews` | 信息审核（占位页） | 管理员 / 超管 |
-| `/admin/users` | 用户管理（占位页） | 超管 |
-| `/admin/permissions` | 权限配置（占位页） | 超管 |
+| `/my/items` | 我的失物信息：列表 + 状态 + 编辑 / 重新提交 / 重新上架 | 学生 |
+| `/my/claims` | 我的认领：买家/卖家双视角、接受/拒绝/撤回/取消/确认/评价 | 学生 |
+| `/admin/reviews` | 信息审核：待审队列、通过、驳回（原因必填）、按编号违规下架 | 管理员 / 超管 |
+| `/admin/users` | 用户管理：学号/昵称搜索、角色调整（不能改自己） | 超管 |
+| `/admin/permissions` | 权限配置：只读权限矩阵（角色 × 权限点） | 超管 |
 | `/403` | 角色不匹配时的落地页 | 公开 |
 
 - Token 存在 Pinia（`stores/auth.js`）与 `localStorage['laf.token']`；axios 请求拦截器自动附加 `Authorization: Bearer <token>`。
 - 路由守卫按 `meta.requiresAuth` / `meta.roles` 判断，未登录跳 `/login?redirect=原地址`，角色不符跳 `/403`；刷新页面时用 `GET /api/auth/me` 恢复用户与权限点。
-- 顶部菜单按角色渲染：学生「我的失物信息」「我的认领」，管理员「信息审核」「用户管理」，超级管理员额外「权限配置」。
+- 顶部菜单按角色渲染：学生「我的失物信息」「我的认领」，管理员「信息审核」，超级管理员额外「用户管理」「权限配置」；学生额外显示右上角「+ 发布」。
 - 响应拦截器遇到 HTTP 401 或业务码 `40101 / 40102 / 40103` 会清登录态并跳回登录页（`src/utils/authEvents.js` 解耦，避免 store ↔ request 循环依赖）。
+- 业务页所需的字典（分类、地点）、我的发布、用户列表、权限矩阵接口见 [docs/05-接口清单.md](docs/05-接口清单.md)。
 - 可直接用种子账号登录：学生 `2024001`、管理员 `admin01`、超级管理员 `root01`，密码均为 `Test@1234`。
+
+### 生产部署（单端口）
+
+生产环境不需要 Vite 常驻：把前端构建产物放进后端 `static/`，由 Spring Boot 在 8080 同时提供页面与接口。
+
+```powershell
+cd frontend
+npm run build                                    # 产物在 frontend/dist
+Copy-Item dist\* ..\backend\src\main\resources\static -Recurse -Force
+
+cd ..\backend
+mvn -DskipTests package
+java -jar target/campus-laf-backend-1.0.0-SNAPSHOT.jar
+```
+
+- `backend/src/main/resources/static/` 是构建产物，已加入 `.gitignore`，不入库；换机器后重新执行上面的复制即可。
+- `config/SpaForwardController.java` 把 `/`、`/login`、`/register`、`/403`、`/my/**`、`/admin/**` 等前端路由 `forward:/index.html`，所以 Vue Router 直接刷新不 404；**它不会吞掉 `/api/**`**，未知接口仍是 JSON 404/401。
+- 打包产物只含 `index.html` + `assets/` + `favicon.svg`；`static/` 为空时后端照常启动，只是首页没有页面（接口不受影响）。
+- 安全响应头由 `SecurityConfig` 统一设置：`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`X-Request-Id`，CSP 从原来的 `default-src 'none'` 放宽为 `default-src 'self'`（SPA 要加载自己的 js/css），仍禁止外域脚本与 `frame-ancestors`。
+
+运行时需要的环境变量（全部在根目录 `.env.example` 里，每项有中文注释）：
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `SPRING_PROFILES_ACTIVE` | `local` | 生产设为 `prod`；`dev` 才会跑 `DataSeeder` 与定时任务 |
+| `SERVER_PORT` | `8080` | HTTP 端口 |
+| `DB_HOST` / `DB_PORT` / `DB_NAME` | `localhost` / `3306` / `campus_laf` | MySQL 连接 |
+| `DB_USERNAME` / `DB_PASSWORD` | `root` / 无默认 | 数据库账号与口令，口令必须外部注入 |
+| `JWT_SECRET` | 无默认 | 至少 32 字节的随机串，缺失或过短启动/首次签发即报错 |
+| `JWT_EXPIRES_MINUTES` | `120` | 令牌有效期（分钟） |
+| `UPLOAD_DIR` | `uploads` | 图片落盘目录（相对启动目录或绝对路径） |
+
+### Docker 一键启动（MySQL + 应用）
+
+仓库根目录提供 `Dockerfile`（三阶段）与 `docker-compose.yml`，一条命令同时拉起 MySQL 8.0 与应用：
+
+```powershell
+Copy-Item .env.example .env      # 首次：填 DB_PASSWORD 与 JWT_SECRET
+docker compose up -d --build
+docker compose ps                # 等 mysql 变 healthy、app 变 running
+docker compose logs -f app       # 看 Flyway 迁移与启动日志
+```
+
+- 构建阶段：`node:20-slim` 构建 Vue → `maven:3.9-eclipse-temurin-21` 把 `dist` 复制进 `static/` 打包 JAR → `eclipse-temurin:21-jre` 非 root 运行。
+- MySQL：`utf8mb4`、`utf8mb4_0900_ai_ci`、`Asia/Shanghai`，数据卷 `mysql-data` 持久化，宿主端口映射到 **3307**（避开本机已装的 3306）。
+- 应用：`depends_on` 等 MySQL 健康后启动，Flyway 自动执行 `V1`–`V5` 迁移；`dev` profile 会跑一次 `DataSeeder`（空库时写入演示数据）。演示编排显式传 `--app.security.login-lock.debug-reset=false`，不暴露 `/api/dev` 调试入口。
+- 图片目录挂数据卷 `uploads`；`docker compose down` 保留数据，`down -v` 才会清空。
+- 8080 被本机 `mvn spring-boot:run` 占用时先停掉本地进程。
 
 ## 目录结构
 

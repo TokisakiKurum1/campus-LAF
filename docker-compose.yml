@@ -1,0 +1,97 @@
+# =============================================================================
+# 校园失物招领（campus-LAF）本地/演示编排
+#   - mysql: MySQL 8.0，utf8mb4，健康检查通过后才让应用启动
+#   - app  : 由仓库根目录 Dockerfile 三阶段构建，内置 Vue 产物 + Spring Boot
+# 使用前：
+#   1) Copy-Item .env.example .env   并填写 DB_PASSWORD、JWT_SECRET
+#   2) 确保本机 8080 未被本地的 mvn spring-boot:run 占用
+#   3) docker compose up -d --build
+# =============================================================================
+
+services:
+  # ---------------- MySQL 8.0 ----------------
+  mysql:
+    image: mysql:8.0
+    container_name: campus-laf-mysql
+    restart: unless-stopped
+    # 字符集用 utf8mb4（中文与 emoji 都能存）；时区与 Java 侧保持 Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+08:00
+    environment:
+      # 口令只从 .env 读取；未设置时 compose 直接报错，避免默认弱口令起库
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?请先在 .env 中设置 DB_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME:-campus_laf}
+      TZ: Asia/Shanghai
+    ports:
+      # 只映射到宿主的 3307，避免与本机已装的 MySQL（3306）冲突；
+      # 容器之间仍用服务名 mysql:3306 互访
+      - "3307:3306"
+    volumes:
+      # 数据卷持久化：down 不删数据，down -v 才会清空
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      # 用 mysqladmin ping 探活；第一次初始化耗时较长，start_period 给 30 秒
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - campus-net
+
+  # ---------------- 应用（Spring Boot + 内置 Vue） ----------------
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: campus-laf-app:local
+    container_name: campus-laf-app
+    restart: unless-stopped
+    # 等 MySQL 健康（healthy）后再启动，避免应用先起、Flyway 连不上库
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      # dev profile：加载 application-dev.yml 的数据源、开启 Flyway 与 DataSeeder；
+      # 真实生产请改用 prod profile（需补 application-prod.yml）
+      SPRING_PROFILES_ACTIVE: dev
+      SERVER_PORT: 8080
+      # 容器内用服务名访问 MySQL，不能写 localhost
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_NAME: ${DB_NAME:-campus_laf}
+      DB_USERNAME: ${DB_USERNAME:-root}
+      DB_PASSWORD: ${DB_PASSWORD:?请先在 .env 中设置 DB_PASSWORD}
+      # JWT 密钥同样只从 .env 注入，yml 中没有默认值
+      JWT_SECRET: ${JWT_SECRET:?请先在 .env 中设置 JWT_SECRET}
+      JWT_EXPIRES_MINUTES: ${JWT_EXPIRES_MINUTES:-120}
+      # 图片落到数据卷，重建容器不丢
+      UPLOAD_DIR: /app/uploads
+      TZ: Asia/Shanghai
+    ports:
+      - "8080:8080"
+    volumes:
+      - uploads:/app/uploads
+    # dev profile 默认打开了 /api/dev 调试入口；演示编排里显式关掉，
+    # 命令行参数优先级高于 yml，因此不会暴露"清零登录锁定"的接口
+    command: ["--app.security.login-lock.debug-reset=false"]
+    healthcheck:
+      # JRE 镜像没有 curl，用 bash 的 /dev/tcp 探端口
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    networks:
+      - campus-net
+
+# ---------------- 数据卷 ----------------
+volumes:
+  mysql-data:      # MySQL 数据目录
+  uploads:         # 上传图片目录（对应容器内 /app/uploads）
+
+networks:
+  campus-net:
+    driver: bridge

@@ -1,5 +1,6 @@
 server:
-  port: 8080
+  # 端口可由环境变量覆盖（生产常配 80/8088）；默认 8080 与前端 vite 代理保持一致
+  port: ${SERVER_PORT:8080}
 
 spring:
   application:

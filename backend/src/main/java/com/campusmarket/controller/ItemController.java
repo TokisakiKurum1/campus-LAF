@@ -51,6 +51,28 @@ public class ItemController {
         return ApiResponse.ok(itemService.detail(id));
     }
 
+    /**
+     * 我的发布：全部状态、联系方式不脱敏，按创建时间倒序。
+     *
+     * <p>放在 {@code /{id}} 之前只是可读性考虑；Spring 的路径匹配本身优先字面量段，
+     * 但 url 层必须让 {@code /api/items/mine} 走鉴权，安全配置里用了 {@code {id:[0-9]+}} 收窄公开详情。</p>
+     */
+    @GetMapping("/mine")
+    @PreAuthorize("hasAuthority('item:read-own')")
+    public ApiResponse<PageResponse<ItemResponse>> mine(@RequestParam(defaultValue = "1") int page,
+                                                        @RequestParam(defaultValue = "20") int pageSize,
+                                                        @AuthenticationPrincipal AuthUser principal) {
+        return ApiResponse.ok(itemService.listMine(page, pageSize, principal.id()));
+    }
+
+    /** 我的发布详情：编辑页回填用，限本人。 */
+    @GetMapping("/mine/{id}")
+    @PreAuthorize("hasAuthority('item:read-own')")
+    public ApiResponse<ItemResponse> mineDetail(@PathVariable Long id,
+                                                @AuthenticationPrincipal AuthUser principal) {
+        return ApiResponse.ok(itemService.mineDetail(id, principal.id()));
+    }
+
     @PostMapping
     @PreAuthorize("hasAuthority('item:create')")
     public ApiResponse<ItemResponse> create(@Valid @RequestBody ItemCreateRequest request,

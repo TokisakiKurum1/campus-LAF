@@ -1,0 +1,37 @@
+# =============================================================================
+# 构建上下文排除清单：只把真正需要编译的源码送进 Docker，镜像更小、构建更快
+# 语法与 .gitignore 类似，但它是「排除」语义：命中的路径不会进入 build context
+# =============================================================================
+
+# ---------- 版本库与本地配置 ----------
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+.idea
+.vscode
+*.log
+
+# ---------- 本机构建产物（容器内会重新生成） ----------
+backend/target
+backend/uploads
+frontend/node_modules
+frontend/dist
+# 前端构建产物由 Stage 1 注入，本机 static/ 不要带进上下文
+backend/src/main/resources/static
+
+# ---------- 与镜像无关的文档与脚本 ----------
+docs
+skills
+prompts
+db
+*.md
+!README.md
+CHANGELOG.md
+prompt-log.md
+RULES.md
+
+# ---------- 系统杂物 ----------
+**/.DS_Store
+**/Thumbs.db

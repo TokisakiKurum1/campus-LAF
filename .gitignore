@@ -23,7 +23,9 @@ yarn-error.log*
 pnpm-debug.log*
 
 # ---- 运行时产物 ----
+# 前端构建产物（npm run build 后复制到此，由后端托管）；构建物不入库，部署时现场生成
 backend/src/main/resources/static/
+# 用户上传的图片
 uploads/
 backups/
 *.log

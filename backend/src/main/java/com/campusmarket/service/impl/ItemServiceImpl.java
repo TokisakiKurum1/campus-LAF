@@ -146,6 +146,25 @@ public class ItemServiceImpl implements ItemService {
         );
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public PageResponse<ItemResponse> listMine(int page, int pageSize, Long publisherId) {
+        PageRequest pageable = PageRequest.of(
+                normalizePage(page),
+                normalizePageSize(pageSize),
+                Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id"))
+        );
+        return PageResponse.of(itemRepository.findByPublisherId(publisherId, pageable), ItemResponse::from);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ItemResponse mineDetail(Long id, Long publisherId) {
+        Item item = itemRepository.findByIdAndPublisherId(id, publisherId)
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "失物信息不存在"));
+        return ItemResponse.from(item);
+    }
+
     private Item requireOwned(Long id, Long currentUserId) {
         Item item = itemRepository.findById(id)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "失物信息不存在"));

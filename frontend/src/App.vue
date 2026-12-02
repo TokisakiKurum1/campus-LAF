@@ -10,11 +10,12 @@ const router = useRouter()
 
 const isAuthPage = computed(() => ['login', 'register'].includes(route.name))
 
-/** 顶部菜单：按角色过滤，未登录不显示业务入口 */
+/** 顶部菜单：按角色过滤，未登录只保留首页入口 */
 const navItems = computed(() => {
-  if (!auth.isLoggedIn) return []
+  const items = [{ path: '/', label: '首页' }]
+  if (!auth.isLoggedIn) return items
+
   const role = auth.role
-  const items = []
 
   if (role === 'STUDENT') {
     items.push({ path: '/my/items', label: '我的失物信息' })
@@ -32,6 +33,9 @@ const navItems = computed(() => {
 
   return items
 })
+
+/** 只有学生能发布（管理员与超管不参与交易，后端口径一致） */
+const canPublish = computed(() => auth.role === 'STUDENT')
 
 function handleUserCommand(command) {
   if (command !== 'logout') return
@@ -62,6 +66,10 @@ function handleUserCommand(command) {
       </div>
 
       <div class="layout__right">
+        <el-button v-if="canPublish" type="primary" round @click="router.push('/items/new')">
+          + 发布
+        </el-button>
+
         <template v-if="auth.isLoggedIn">
           <el-tag size="small" effect="plain" class="layout__role">{{ auth.roleLabel }}</el-tag>
           <el-dropdown trigger="click" @command="handleUserCommand">

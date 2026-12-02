@@ -5,6 +5,10 @@
 ## [Unreleased]
 
 ### 新增
+- 业务页面：首页卡片流（关键词/分类筛选、分页）、信息详情（含发布者评价、发起认领）、发布/编辑表单、我的失物信息（编辑/重新提交/重新上架）、我的认领（买家/卖家双视角与全部动作）、信息审核（通过/驳回/按编号下架）、用户管理（搜索 + 改角色）、权限矩阵（只读，角色 × 权限点）
+- 页面所需接口：`GET /api/items/mine`、`GET /api/items/mine/{id}`（`item:read-own`）、`GET /api/dict/categories`、`GET /api/dict/locations`（公开）、`GET /api/admin/users`（`admin:list`）、`GET /api/admin/permissions`（`admin:list`，数据源 `RoleAuthority`）
+- 前端支撑：`api/items.js`、`api/claims.js`、`api/admin.js`、`stores/dict.js`、`components/StatusTag.vue`、`utils/format.js`
+- `PageApiIntegrationTest`：10 例，覆盖字典匿名可读、我的发布鉴权与归属、公开详情脱敏、用户列表/权限矩阵的角色边界、`pageSize` 上限
 - 项目骨架：`docs/`、`skills/`、`prompts/`、`frontend/` 目录，空目录以 `.gitkeep` 占位
 - `README.md`：项目简介与文档索引
 - `RULES.md`：协作与工作方式约定
@@ -66,6 +70,9 @@
 - `pom.xml` 接入 `org.jacoco:jacoco-maven-plugin:0.8.13`：`prepare-agent` 采集、`report` 绑定 `test` 阶段，排除 `config/**`、`dto/**`、`entity/**`，报告输出到 `target/site/jacoco/`（HTML/CSV/XML），不做 `check` 阻断构建
 - 测试补齐 6 个类共 42 例，消灭 7 个零覆盖接口：`ItemResubmitRelistIntegrationTest`（7）、`ClaimActionIntegrationTest`（10，拒绝/撤回/取消交接）、`ClaimQueryIntegrationTest`（8，收到申请/我的认领/详情 404 与 401）、`AdminReviewQueueIntegrationTest`（6，待审队列与驳回/下架越权）、`EdgeCasesIntegrationTest`（9，重复注册/伪造令牌/翻页上限/404/匿名写/重复接受/非双方确认）、`ClaimExpiryJobTest`（2，定时任务接线）；后端测试合计 164 个用例全部通过
 - 覆盖率基线：service 业务层行覆盖率 92.4%（487/527）、分支 66.9%，全项目行覆盖率 90.9%（739/813）
+- `config/SpaForwardController`：显式列出前端路由并 `forward:/index.html`，生产由 Spring Boot 用 8080 同时提供页面与接口，Vue Router 刷新不再 404
+- `.env.example` 重写为四段（应用 / MySQL / JWT / 文件上传），每项一行中文注释，新增 `SERVER_PORT`、`UPLOAD_DIR`，并给出 PowerShell 注入环境变量的示例
+- `SpaForwardingIntegrationTest`（5 例）：SPA 路由转发到 `index.html`、静态资源放行、`/api/**` 不被吞、CSP 与安全头仍生效；后端测试合计 175 个用例全部通过
 
 ### 决策
 - "已完成"认领单只允许管理员撤销，用户不可自行反悔
@@ -116,6 +123,10 @@
 - 普通请求体 100KB 与图片 2MB 分成两道限制：统一门槛会连带卡住图片上传，统一放宽又让 JSON 接口失去保护
 - 纯 API 也下发 CSP（`default-src 'none'`）：只影响"把接口响应当页面打开"的场景，前端页面策略仍由前端自身或静态服务器负责
 - 调试重置入口用"profile + 配置开关"双重条件：生产两条都不满足，因此不会留下"清零登录锁定"的后门
+- 端口也走 `${SERVER_PORT:8080}`：容器平台按环境注入端口是常态，yml 里留死值等于把部署方式写死
+- `DB_PASSWORD` 与 `JWT_SECRET` 不设默认值：宁可启动时明确报「未配置」，也不让生产悄悄跑在演示口令上
+- SPA 转发使用显式路由清单而非 `/**`：通配会把不存在的 `/api/**` 变成 200 的 HTML，破坏接口 404/401 语义；代价是新增前端路由需在 `SpaForwardController` 加一行
+- CSP 由 `default-src 'none'` 放宽为 `default-src 'self'`：页面要加载自己的 js/css、Element Plus 会注入行内样式；`frame-ancestors 'none'`、`nosniff`、`DENY` 保持不变
 
 ### 变更
 - `docs/02-状态机.md` 重命名为 `docs/03-状态机.md`，02 号让位给架构文档（按课程顺序）
@@ -186,3 +197,14 @@
 - 测试覆盖：接入 JaCoCo 后把 ClaimServiceImpl 从 67.5% 补到 94.7%、ClaimExpiryJob 从 0% 补到 100%，service 层行覆盖率由 79.9% 提升到 92.4%
 - 文档编号调整：`docs/06-数据模型.md` 顺延为 `docs/07-数据模型.md`，06 号改用于测试报告；`README.md` 索引、`docs/02-架构.md`、`docs/04-权限.md` 内的引用同步
 - 全量重跑并落盘测试报告：`mvn -B -ntp test` → `Tests run: 170, Failures: 0, Errors: 0`，BUILD SUCCESS（Total time 1:09）；JaCoCo 重算后 service 层 515/555 行（92.8%）、分支 159/238（66.8%），全项目 777/851（91.3%）
+- `SecurityConfig` 放行 SPA 路由与静态资源：`GET /`、`/login`、`/register`、`/403`、`/my/**`、`/admin/**`、`/index.html`、`/assets/**`、`/favicon.svg`、`/favicon.ico`
+- `.gitignore` 运行时产物段补 `backend/src/main/resources/static/`：前端构建产物不入库，换机器重新 `npm run build` 后复制即可
+- `application.yml` 的 `server.port` 改 `${SERVER_PORT:8080}`；`application-dev.yml` 的 `DB_*` 保留本地默认值，`DB_PASSWORD` 仍无默认
+- 文档：`README.md` 增「生产部署（单端口）」与环境变量表；`docs/02-架构.md` §6 端口改环境变量并新增 6.1 环境变量清单、6.2 前端静态托管；`docs/06-测试报告.md` 增补充运行记录（175 例，service 覆盖率不变）
+### 容器化（Docker）
+
+- `Dockerfile`：三阶段构建——`node:20-slim` 构建 Vue、`maven:3.9-eclipse-temurin-21` 把 `dist` 复制进 `static/` 并打包 JAR、`eclipse-temurin:21-jre` 以非 root 用户运行；构建缓存按依赖清单分层
+- `.dockerignore`：排除 `.env`、`target/`、`node_modules/`、`dist/`、`static/`、文档与技能目录，缩小构建上下文
+- `docker-compose.yml`：`mysql:8.0`（utf8mb4、`utf8mb4_0900_ai_ci`、`Asia/Shanghai`、`mysqladmin ping` 健康检查、`mysql-data` 数据卷、宿主 3307）+ `app`（`depends_on: condition: service_healthy`、Flyway 自动迁移、8080、`uploads` 数据卷、`bash /dev/tcp` 健康检查、显式关闭 `/api/dev` 调试入口）
+- 决策：前端在镜像构建期嵌入 JAR（不额外跑 Nginx）；口令与 JWT 密钥只从 `.env` 读取，compose 里用 `${VAR:?}` 强制校验，不用默认值；MySQL 宿主端口改 3307 以避开本机 3306
+- 文档：`README.md` 增「Docker 一键启动（MySQL + 应用）」小节

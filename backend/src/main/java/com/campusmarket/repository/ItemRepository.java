@@ -19,6 +19,12 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
 
     List<Item> findByStatus(String status);
 
+    /** 我的发布：本人可见全部状态（含待审核、已驳回、已下架）。 */
+    Page<Item> findByPublisherId(Long publisherId, Pageable pageable);
+
+    /** 我的发布详情：限定发布者本人，避免越权读到别人未公开的草稿与驳回原因。 */
+    Optional<Item> findByIdAndPublisherId(Long id, Long publisherId);
+
     /**
      * 悲观写锁：确认认领时先把信息行锁住，保证"改状态 + 取消其余申请"在同一把锁下完成，
      * 避免两个发布者/两次点击并发确认导致一条信息出现两条已接受认领单。
