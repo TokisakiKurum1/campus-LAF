@@ -15,8 +15,13 @@ public interface AuthService {
     /** 注册：学号唯一，自动绑定 STUDENT 角色。 */
     UserResponse register(RegisterRequest request);
 
-    /** 登录：成功返回 JWT 与用户信息；失败统一提示"学号或密码错误"。 */
-    AuthResponse login(LoginRequest request);
+    /**
+     * 登录：成功返回 JWT 与用户信息；失败统一提示"学号或密码错误"。
+     *
+     * @param clientIp 调用方 IP，与学号一起作为"登录失败计数"的维度，
+     *                 避免他人恶意输错密码把账号锁死
+     */
+    AuthResponse login(LoginRequest request, String clientIp);
 
     /** 当前登录人信息。 */
     UserResponse currentUser(Long userId);

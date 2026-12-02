@@ -9,6 +9,7 @@ import com.campusmarket.dto.UserResponse;
 import com.campusmarket.entity.AppUser;
 import com.campusmarket.repository.AppUserRepository;
 import com.campusmarket.security.JwtService;
+import com.campusmarket.security.LoginAttemptService;
 import com.campusmarket.service.impl.AuthServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -39,12 +40,13 @@ class AuthServiceImplTest {
     private AppUserRepository appUserRepository;
 
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
+    private final LoginAttemptService loginAttemptService = new LoginAttemptService(true, 10);
     private AuthServiceImpl authService;
 
     @BeforeEach
     void setUp() {
         JwtService jwtService = new JwtService(SECRET, 120);
-        authService = new AuthServiceImpl(appUserRepository, passwordEncoder, jwtService);
+        authService = new AuthServiceImpl(appUserRepository, passwordEncoder, jwtService, loginAttemptService);
     }
 
     private AppUser existingUser(String rawPassword, String status) {
@@ -99,7 +101,7 @@ class AuthServiceImplTest {
         when(appUserRepository.findByStudentNo("2024001")).thenReturn(Optional.of(user));
         when(appUserRepository.save(any(AppUser.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        AuthResponse response = authService.login(new LoginRequest("2024001", "abc12345"));
+        AuthResponse response = authService.login(new LoginRequest("2024001", "abc12345"), "127.0.0.1");
 
         assertThat(response.token()).isNotBlank();
         assertThat(response.tokenType()).isEqualTo("Bearer");
@@ -113,7 +115,7 @@ class AuthServiceImplTest {
     void shouldReturnGenericMessageOnWrongPassword() {
         when(appUserRepository.findByStudentNo("2024001")).thenReturn(Optional.of(existingUser("abc12345", "ACTIVE")));
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("2024001", "wrong12345")))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("2024001", "wrong12345"), "127.0.0.1"))
                 .isInstanceOf(BizException.class)
                 .satisfies(ex -> {
                     BizException biz = (BizException) ex;
@@ -127,7 +129,7 @@ class AuthServiceImplTest {
     void shouldNotRevealWhetherAccountExists() {
         when(appUserRepository.findByStudentNo("2024999")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("2024999", "abc12345")))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("2024999", "abc12345"), "127.0.0.1"))
                 .isInstanceOf(BizException.class)
                 .satisfies(ex -> {
                     BizException biz = (BizException) ex;
@@ -141,13 +143,48 @@ class AuthServiceImplTest {
     void shouldRejectDisabledAccount() {
         when(appUserRepository.findByStudentNo("2024001")).thenReturn(Optional.of(existingUser("abc12345", "DISABLED")));
 
-        assertThatThrownBy(() -> authService.login(new LoginRequest("2024001", "abc12345")))
+        assertThatThrownBy(() -> authService.login(new LoginRequest("2024001", "abc12345"), "127.0.0.1"))
                 .isInstanceOf(BizException.class)
                 .satisfies(ex -> {
                     BizException biz = (BizException) ex;
                     assertThat(biz.getErrorCode()).isEqualTo(ErrorCode.ACCOUNT_DISABLED);
                     assertThat(biz.getMessage()).contains("账号已被禁用");
                 });
+    }
+
+    @Test
+    @DisplayName("登录：同一来源连续 5 次密码错误后锁定，正确密码也被拒绝（42901）")
+    void shouldLockAfterTooManyFailures() {
+        when(appUserRepository.findByStudentNo("2024001")).thenReturn(Optional.of(existingUser("abc12345", "ACTIVE")));
+
+        for (int i = 0; i < 5; i++) {
+            assertThatThrownBy(() -> authService.login(new LoginRequest("2024001", "wrong12345"), "10.0.0.1"))
+                    .isInstanceOf(BizException.class);
+        }
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest("2024001", "abc12345"), "10.0.0.1"))
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getErrorCode())
+                        .isEqualTo(ErrorCode.TOO_MANY_REQUESTS));
+    }
+
+    @Test
+    @DisplayName("登录：成功一次即清零失败计数，不会把下一次输错也当成锁定")
+    void shouldResetFailureCountAfterSuccessfulLogin() {
+        when(appUserRepository.findByStudentNo("2024001"))
+                .thenReturn(Optional.of(existingUser("abc12345", "ACTIVE")));
+        when(appUserRepository.save(any(AppUser.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        for (int i = 0; i < 4; i++) {
+            assertThatThrownBy(() -> authService.login(new LoginRequest("2024001", "wrong12345"), "10.0.0.2"))
+                    .isInstanceOf(BizException.class);
+        }
+        authService.login(new LoginRequest("2024001", "abc12345"), "10.0.0.2");
+
+        assertThatThrownBy(() -> authService.login(new LoginRequest("2024001", "wrong12345"), "10.0.0.2"))
+                .isInstanceOf(BizException.class)
+                .satisfies(ex -> assertThat(((BizException) ex).getErrorCode())
+                        .isEqualTo(ErrorCode.LOGIN_FAILED));
     }
 
     @Test

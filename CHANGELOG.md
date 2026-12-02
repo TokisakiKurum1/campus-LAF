@@ -15,7 +15,8 @@
 - `docs/03-状态机.md`：失物信息与认领单的状态流转、并发规则、异常清单
 - `docs/04-权限.md`：36 个权限点（`模块:动作`）、四种角色的权限矩阵、数据权限与越权返回码、38 个去重接口的权限对照，以及"管理员不参与交易"的红线
 - `docs/05-接口清单.md`：18 条 P0 用户故事对应的 RESTful 接口、权限标签与状态变更对照
-- `docs/06-数据模型.md`：P0 范围的 12 张表结构（字段/必填/说明）、表关系、枚举中英对照、索引清单，以及用生成列 + 唯一索引保证"一条信息同时只有一个已确认认领单"的方案
+- `docs/06-测试报告.md`：一次全量运行的真实结果——31 个测试类 / 170 个用例、service 层行覆盖率 92.8%、主要问题与修复、遗留风险（数字取自 `surefire-reports` 与 `jacoco.csv`）
+- `docs/07-数据模型.md`：P0 范围的 12 张表结构（字段/必填/说明）、表关系、枚举中英对照、索引清单，以及用生成列 + 唯一索引保证"一条信息同时只有一个已确认认领单"的方案
 - 后端骨架（Spring Boot 4.1.3 + Java 21）：`backend/pom.xml`、`CampusMarketApplication`、`common/`（`ApiResponse`、`ErrorCode`、`BizException`、`GlobalExceptionHandler`）、`dto/HealthResponse`、`controller/HealthController`、`security/SecurityConfig`、分层包占位、`application.yml` 与 `application-dev.yml`
 - `GET /api/health` 健康检查与 `HealthControllerTest`（MockMvc 自动测试）
 - 根目录 `.env.example`：MySQL 8 连接参数与 `JWT_SECRET` 占位符（`.env` 已在 `.gitignore` 中）
@@ -52,6 +53,19 @@
 - `controller/EvaluationController`：`POST /api/claims/{id}/reviews`（`evaluation:create`）、`GET /api/users/{id}/reviews`（公开分页，匿名可访问）
 - 权限点新增 `evaluation:create`（仅学生），权限点 36 → 37、学生 27 → 28、授权 63 → 64
 - 测试新增 `ClaimReviewCreateIntegrationTest`（8）、`PublisherReviewListIntegrationTest`（6），后端测试合计 104 个用例全部通过
+- `security/LoginAttemptService`：登录失败计数（键 = `学号@来源IP`，5 次失败锁定 15 分钟），成功登录清零；锁定期返回 `42901`
+- `backend/src/main/resources/db/migration/V5__audit_action_role_update.sql`：放宽 `audit_log.ck_audit_action`，加入 `ADMIN_ROLE_UPDATE`
+- `controller/AdminUserController#updateRole` 写操作改由 `admin:create` 守卫，并新增"不能修改自己""变更写 `audit_log`"两条约束
+- 测试新增 `AdminRoleUpdateIntegrationTest`（4 例），后端测试合计 112 个用例全部通过
+- `security/LoginAttemptService` 改为可配置：锁定时长 `app.security.login-lock.minutes`（默认 10）、总开关 `enabled`、调试重置 `debug-reset`；锁定提示按配置的分钟数生成
+- `security/RequestBodySizeLimitFilter`：非 multipart 请求在安全链之前按 `Content-Length` 拒绝，超过 `app.http.max-request-body`（默认 100KB）返回 `413/41301`
+- `security/SecurityConfig` 启用安全响应头：`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`、`Referrer-Policy: strict-origin-when-cross-origin`
+- `common/ErrorCode.PAYLOAD_TOO_LARGE(41301)`：请求体过大，已登记到 `docs/02-架构.md` 5.2
+- `controller/DevLoginAttemptController`：`POST /api/dev/login-attempts/reset`（仅 dev/test 且 `debug-reset=true` 时存在），返回锁定时长与开关状态，便于调试
+- 测试新增 5 个类共 10 例：`LoginLockoutIntegrationTest`（2）、`SecurityHeadersIntegrationTest`（2）、`RequestBodySizeLimitIntegrationTest`（3）、`ResponseDtoContractTest`（2）、`FrontendTemplateSafetyTest`（1）；后端测试合计 122 个用例全部通过
+- `pom.xml` 接入 `org.jacoco:jacoco-maven-plugin:0.8.13`：`prepare-agent` 采集、`report` 绑定 `test` 阶段，排除 `config/**`、`dto/**`、`entity/**`，报告输出到 `target/site/jacoco/`（HTML/CSV/XML），不做 `check` 阻断构建
+- 测试补齐 6 个类共 42 例，消灭 7 个零覆盖接口：`ItemResubmitRelistIntegrationTest`（7）、`ClaimActionIntegrationTest`（10，拒绝/撤回/取消交接）、`ClaimQueryIntegrationTest`（8，收到申请/我的认领/详情 404 与 401）、`AdminReviewQueueIntegrationTest`（6，待审队列与驳回/下架越权）、`EdgeCasesIntegrationTest`（9，重复注册/伪造令牌/翻页上限/404/匿名写/重复接受/非双方确认）、`ClaimExpiryJobTest`（2，定时任务接线）；后端测试合计 164 个用例全部通过
+- 覆盖率基线：service 业务层行覆盖率 92.4%（487/527）、分支 66.9%，全项目行覆盖率 90.9%（739/813）
 
 ### 决策
 - "已完成"认领单只允许管理员撤销，用户不可自行反悔
@@ -93,6 +107,15 @@
 - `claim_review.rating` 用 `INT` 而非 `TINYINT`：Hibernate 把 `Integer` 校验成 `INTEGER`，`TINYINT` 会让 `ddl-auto=validate` 启动失败
 - 并发防重以数据库唯一索引为准：Service 层"先查后插"只负责友好提示，真正兜底靠唯一索引 + 捕获 `DataIntegrityViolationException` 转 `40903`，不让竞态穿透成 `50002`
 - 状态写入一律经状态机（含系统联动）：下架导致的认领单失效也走 `OrderStatusMachine.INVALIDATE`，代码里不出现裸状态字符串
+- 登录限流按「学号 + 来源 IP」计数而不是只按学号：只按学号会让攻击者用一个不存在的学号把真实用户锁死（拒绝服务），带上来源 IP 后正常用户换网络仍可登录
+- 锁定提示与凭据错误分开：`40104` 只表示"这次没对上"，`42901` 表示"已被临时锁定"，但两者都不透露学号是否存在
+- 写操作不再复用只读权限点：修改角色属于 `admin:create`（人员与权限管理），`admin:list` 只用于查看
+- 角色变更必须"留痕 + 不能改自己"：前者保证提权可追溯，后者避免唯一超管把自己降级后无人可恢复
+- 审核留痕的 action 白名单随功能扩展走迁移（V5），不改已执行的 V1：Flyway 校验和不允许回改历史脚本
+- 登录锁定窗口由 15 分钟下调为 10 分钟并改为配置项：时长是运营参数，写死在常量里每次调整都要改代码
+- 普通请求体 100KB 与图片 2MB 分成两道限制：统一门槛会连带卡住图片上传，统一放宽又让 JSON 接口失去保护
+- 纯 API 也下发 CSP（`default-src 'none'`）：只影响"把接口响应当页面打开"的场景，前端页面策略仍由前端自身或静态服务器负责
+- 调试重置入口用"profile + 配置开关"双重条件：生产两条都不满足，因此不会留下"清零登录锁定"的后门
 
 ### 变更
 - `docs/02-状态机.md` 重命名为 `docs/03-状态机.md`，02 号让位给架构文档（按课程顺序）
@@ -155,3 +178,11 @@
 - 审查修复（失物信息 / 认领单 / 评价三模块）：`ReviewServiceImpl#takedown` 下架联动改走 `OrderStatusMachine.next(..., INVALIDATE)`，不再直写 `"EXPIRED"` 字符串；`ClaimServiceImpl#create` 改用 `findByIdForUpdate` 锁信息行并捕获唯一索引冲突转 `40903`；`ClaimServiceImpl#accept` 增加 `expireAt` 过期校验（不依赖定时任务）；`ClaimServiceImpl#mine` 校验 `role` 只能是 `buyer` / `seller`；`autoCompleteOverdue` 不再回填假的确认时间；`ItemServiceImpl#submit` 重新提交时清空 `rejectReason`；`EvaluationServiceImpl#create` 捕获重复评价的唯一索引冲突转 `40903`
 - 测试新增 2 例（`ClaimFlowIntegrationTest`）：接受已超时申请 → `409/40901`；我的认领单 `role` 非法 → `400/40001`；后端测试合计 106 个用例全部通过
 - 已知未修（记录在审查报告）：缺"信息 30 天自动过期"定时任务（`ItemStatusMachine.Action.EXPIRE` 无调用方）；`CLAIMING` 状态编辑回待审核与已接受认领单冲突；下架只失效待处理认领单、未处理已接受；`ItemRepository` JPQL 硬编码状态字符串
+- `docs/02-架构.md` 5.2 增 `41301`，§7.4 增登录限流、普通请求体上限、安全响应头三条基线；`docs/05-接口清单.md` 登录行改为 10 分钟并注明调试重置方式
+- `application.yml` 增 `app.security.login-lock`（enabled / minutes / debug-reset）与 `app.http.max-request-body: 100KB`；`application-dev.yml`、`src/test/resources/application-test.yml` 打开 `debug-reset`
+- `AuthServiceImpl` 的登录失败分支统一走 `loginFailure(remaining)`：学号不存在与密码错误共用同一套处理，达到上限那一次返回 `42901` 并带上配置的分钟数
+- `AuthServiceImplTest` 适配新构造参数 `new LoginAttemptService(true, 10)`，与生产默认 10 分钟窗口保持一致
+- `ResponseDtoContractTest` 用反射检查 dto 包内所有 `*Response` record 的组件名，而不是扫源码文本——`UserResponse` 的 Javadoc 里写了"刻意不包含 passwordHash"，文本匹配会误报
+- 测试覆盖：接入 JaCoCo 后把 ClaimServiceImpl 从 67.5% 补到 94.7%、ClaimExpiryJob 从 0% 补到 100%，service 层行覆盖率由 79.9% 提升到 92.4%
+- 文档编号调整：`docs/06-数据模型.md` 顺延为 `docs/07-数据模型.md`，06 号改用于测试报告；`README.md` 索引、`docs/02-架构.md`、`docs/04-权限.md` 内的引用同步
+- 全量重跑并落盘测试报告：`mvn -B -ntp test` → `Tests run: 170, Failures: 0, Errors: 0`，BUILD SUCCESS（Total time 1:09）；JaCoCo 重算后 service 层 515/555 行（92.8%）、分支 159/238（66.8%），全项目 777/851（91.3%）

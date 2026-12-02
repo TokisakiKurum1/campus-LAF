@@ -67,6 +67,7 @@ public class ReviewServiceImpl implements ReviewService {
         Item saved = itemRepository.saveAndFlush(item);
 
         writeAudit(operatorId, "ITEM_APPROVE", itemId, null, from, to);
+        log.info("[Review] 审核通过：itemId={}，operatorId={}，{} -> {}", itemId, operatorId, from, to);
         return ItemResponse.from(saved);
     }
 
@@ -84,6 +85,8 @@ public class ReviewServiceImpl implements ReviewService {
         Item saved = itemRepository.saveAndFlush(item);
 
         writeAudit(operatorId, "ITEM_REJECT", itemId, trimmed, from, to);
+        log.info("[Review] 审核驳回：itemId={}，operatorId={}，{} -> {}，原因={}",
+                itemId, operatorId, from, to, trimmed);
         return ItemResponse.from(saved);
     }
 
@@ -111,6 +114,8 @@ public class ReviewServiceImpl implements ReviewService {
         claimRepository.saveAllAndFlush(pendingClaims);
 
         writeAudit(operatorId, "ITEM_TAKEDOWN", itemId, trimmed, from, to);
+        log.info("[Review] 信息下架：itemId={}，operatorId={}，{} -> {}，原因={}，联动失效认领单 {} 条",
+                itemId, operatorId, from, to, trimmed, pendingClaims.size());
         return ItemResponse.from(saved);
     }
 

@@ -47,6 +47,17 @@ app:
   # 关闭时 ClaimExpiryJob 不会被注册，测试上下文不会启动后台线程。
   scheduler:
     enabled: false
+  security:
+    # 登录失败限制：同一「学号 + 来源 IP」连续失败 5 次锁定 10 分钟。
+    # enabled=false 可整体关闭（仅调试用）；debug-reset=true 时开放
+    # POST /api/dev/login-attempts/reset（配合 dev/test profile，生产不生效）。
+    login-lock:
+      enabled: true
+      minutes: 10
+      debug-reset: false
+  http:
+    # 普通请求体上限；图片上传（multipart）不受此限，仍走 2MB 业务校验
+    max-request-body: 100KB
 
 ---
 # 默认 profile（未显式激活 dev）不连接数据库：

@@ -33,3 +33,7 @@ logging:
 app:
   scheduler:
     enabled: true
+  security:
+    login-lock:
+      # 开发期会反复试错密码，开放调试重置接口（生产 profile 不加载该 Controller）
+      debug-reset: true

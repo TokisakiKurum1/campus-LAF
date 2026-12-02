@@ -115,6 +115,39 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
+
+            <!--
+              JaCoCo：test 阶段挂 agent 采集，并生成 HTML/CSV/XML 报告到 target/site/jacoco/。
+              只做报告、不做 check 阻断构建；覆盖率阈值在汇报里人工核对（service 层行覆盖率 ≥ 70%）。
+              排除：配置类、DTO（record 的 getter 无独立分支）、自动生成代码。
+            -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>0.8.13</version>
+                <configuration>
+                    <excludes>
+                        <exclude>com/campusmarket/config/**</exclude>
+                        <exclude>com/campusmarket/dto/**</exclude>
+                        <exclude>com/campusmarket/entity/**</exclude>
+                    </excludes>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 </project>

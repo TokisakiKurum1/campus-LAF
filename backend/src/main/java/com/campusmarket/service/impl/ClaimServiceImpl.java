@@ -86,7 +86,7 @@ public class ClaimServiceImpl implements ClaimService {
             // uk_claim_active_claimant 兜底：并发下两条同人同信息的待处理申请，后写的那条撞唯一键
             throw new BizException(ErrorCode.DUPLICATE, "你已发起过该信息的认领申请，请等待发布者处理");
         }
-        log.info("发起认领：claimId={}, itemId={}, claimantId={}", claim.getId(), itemId, currentUserId);
+        log.info("[Claim] 发起认领：claimId={}, itemId={}, claimantId={}", claim.getId(), itemId, currentUserId);
         return ClaimResponse.from(claim);
     }
 
@@ -102,7 +102,7 @@ public class ClaimServiceImpl implements ClaimService {
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "失物信息不存在"));
 
         if (!item.getPublisherId().equals(currentUserId)) {
-            log.warn("越权确认认领被拒绝：claimId={}, publisherId={}, currentUserId={}",
+            log.warn("[Claim] 越权确认认领被拒绝：claimId={}, publisherId={}, currentUserId={}",
                     claimId, item.getPublisherId(), currentUserId);
             throw new BizException(ErrorCode.NOT_OWNER);
         }
@@ -138,7 +138,7 @@ public class ClaimServiceImpl implements ClaimService {
         claimRepository.saveAndFlush(claim);
         itemRepository.saveAndFlush(item);
 
-        log.info("确认认领：claimId={}, itemId={}, 同步取消 {} 条待处理申请", claimId, item.getId(), others.size());
+        log.info("[Claim] 确认认领：claimId={}, itemId={}, 同步取消 {} 条待处理申请", claimId, item.getId(), others.size());
         return ClaimResponse.from(claim);
     }
 
@@ -155,6 +155,8 @@ public class ClaimServiceImpl implements ClaimService {
         claim.setStatus(OrderStatusMachine.next(claim.getStatus(), Action.REJECT));
         claim.setRejectReason(reason.trim());
         claimRepository.saveAndFlush(claim);
+        log.info("[Claim] 拒绝认领：claimId={}, itemId={}, operatorId={}, 原因={}",
+                claimId, item.getId(), currentUserId, claim.getRejectReason());
         return ClaimResponse.from(claim);
     }
 
@@ -168,6 +170,7 @@ public class ClaimServiceImpl implements ClaimService {
         claim.setStatus(OrderStatusMachine.next(claim.getStatus(), Action.WITHDRAW));
         claim.setCancelReason("申请人主动撤回");
         claimRepository.saveAndFlush(claim);
+        log.info("[Claim] 撤回申请：claimId={}, claimantId={}", claimId, currentUserId);
         return ClaimResponse.from(claim);
     }
 
@@ -188,6 +191,8 @@ public class ClaimServiceImpl implements ClaimService {
             itemRepository.saveAndFlush(item);
         }
         claimRepository.saveAndFlush(claim);
+        log.info("[Claim] 取消交接：claimId={}, itemId={}, operatorId={}, 原因={}",
+                claimId, item.getId(), currentUserId, claim.getCancelReason());
         return ClaimResponse.from(claim);
     }
 
@@ -220,7 +225,7 @@ public class ClaimServiceImpl implements ClaimService {
                 item.setStatus(ItemStatusMachine.next(item.getStatus(), ItemStatusMachine.Action.SOLD));
                 itemRepository.saveAndFlush(item);
             }
-            log.info("交接完成：claimId={}, itemId={}", claimId, item.getId());
+            log.info("[Claim] 交接完成：claimId={}, itemId={}", claimId, item.getId());
         }
         claimRepository.saveAndFlush(claim);
         return ClaimResponse.from(claim);
@@ -234,7 +239,7 @@ public class ClaimServiceImpl implements ClaimService {
         boolean admin = ADMIN_ROLES.contains(role);
         boolean party = claim.getClaimantId().equals(currentUserId) || item.getPublisherId().equals(currentUserId);
         if (!admin && !party) {
-            log.warn("越权查看认领单被拒绝：claimId={}, currentUserId={}", claimId, currentUserId);
+            log.warn("[Claim] 越权查看认领单被拒绝：claimId={}, currentUserId={}", claimId, currentUserId);
             throw new BizException(ErrorCode.NOT_OWNER, "无权查看该认领单");
         }
         return ClaimResponse.from(claim);
@@ -280,6 +285,9 @@ public class ClaimServiceImpl implements ClaimService {
             claim.setInvalidReason("TIMEOUT");
         }
         claimRepository.saveAll(overdue);
+        if (!overdue.isEmpty()) {
+            log.info("[Claim] 超时未处理自动失效：{} 条", overdue.size());
+        }
         return overdue.size();
     }
 

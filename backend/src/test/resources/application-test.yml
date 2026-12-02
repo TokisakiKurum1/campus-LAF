@@ -26,6 +26,12 @@ app:
     # 测试专用密钥，仅用于本测试库；生产密钥只从环境变量注入
     secret: permission-integration-test-secret-key-32bytes!!
     expires-minutes: 120
+  security:
+    login-lock:
+      enabled: true
+      minutes: 10
+      # 集成测试需要反复登录，开放调试重置接口（仅 test profile 生效）
+      debug-reset: true
 
 logging:
   level:

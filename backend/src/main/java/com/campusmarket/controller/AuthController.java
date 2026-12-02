@@ -7,6 +7,7 @@ import com.campusmarket.dto.RegisterRequest;
 import com.campusmarket.dto.UserResponse;
 import com.campusmarket.security.AuthUser;
 import com.campusmarket.service.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -34,9 +35,17 @@ public class AuthController {
         return ApiResponse.ok(authService.register(request));
     }
 
+    /**
+     * 登录。把来源 IP 一并交给 Service，与学号组成"失败计数"维度：
+     * 只按学号锁会让攻击者用 5 次错密码把任意同学锁在门外。
+     *
+     * <p>这里取 {@code getRemoteAddr()} 而不是 {@code X-Forwarded-For}：
+     * 当前没有可信反向代理，请求头可被伪造，直接采信等于让限流形同虚设。
+     * 将来部署到 Nginx 之后，应改为读取代理写入的固定头并只信任该代理解析的地址。</p>
+     */
     @PostMapping("/login")
-    public ApiResponse<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
-        return ApiResponse.ok(authService.login(request));
+    public ApiResponse<AuthResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+        return ApiResponse.ok(authService.login(request, httpRequest.getRemoteAddr()));
     }
 
     @GetMapping("/me")

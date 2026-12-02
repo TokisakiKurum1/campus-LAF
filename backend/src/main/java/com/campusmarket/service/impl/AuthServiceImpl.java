@@ -9,9 +9,11 @@ import com.campusmarket.dto.UserResponse;
 import com.campusmarket.entity.AppUser;
 import com.campusmarket.repository.AppUserRepository;
 import com.campusmarket.security.JwtService;
+import com.campusmarket.security.LoginAttemptService;
 import com.campusmarket.service.AuthService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +45,7 @@ public class AuthServiceImpl implements AuthService {
     private final AppUserRepository appUserRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final LoginAttemptService loginAttemptService;
 
     @Override
     @Transactional
@@ -60,32 +63,71 @@ public class AuthServiceImpl implements AuthService {
         // 本地密码注册视为已完成本校身份绑定；接入学校统一认证后改由认证回调写入该时间
         user.setVerifiedAt(LocalDateTime.now());
 
-        AppUser saved = appUserRepository.save(user);
-        log.info("[Auth] 新用户注册成功：studentNo={}，role={}", saved.getStudentNo(), saved.getRole());
+        AppUser saved;
+        try {
+            saved = appUserRepository.save(user);
+        } catch (DataIntegrityViolationException ex) {
+            // 并发注册同一学号时，唯一索引兜底；对外仍是同一个 40903，不暴露内部异常
+            log.warn("[Auth] 注册撞唯一索引：studentNo={}", maskStudentNo(request.studentNo()));
+            throw new BizException(ErrorCode.DUPLICATE, "该学号已注册，请直接登录");
+        }
+        log.info("[Auth] 新用户注册成功：studentNo={}，role={}", maskStudentNo(saved.getStudentNo()), saved.getRole());
         return UserResponse.from(saved);
     }
 
     @Override
     @Transactional
-    public AuthResponse login(LoginRequest request) {
+    public AuthResponse login(LoginRequest request, String clientIp) {
+        // 先看是否已被锁定：锁定期间连库都不查，避免拿撞库请求消耗数据库与 BCrypt
+        loginAttemptService.ensureNotLocked(request.studentNo(), clientIp);
+
         AppUser user = appUserRepository.findByStudentNo(request.studentNo()).orElse(null);
         if (user == null) {
             passwordEncoder.matches(request.password(), DUMMY_HASH);
-            throw new BizException(ErrorCode.LOGIN_FAILED, "学号或密码错误");
+            int remaining = loginAttemptService.onFailure(request.studentNo(), clientIp);
+            log.warn("[Auth] 登录失败：studentNo={}，原因=学号不存在，剩余尝试次数={}",
+                    maskStudentNo(request.studentNo()), remaining);
+            throw loginFailure(remaining);
         }
         if (!STATUS_ACTIVE.equals(user.getStatus())) {
+            log.warn("[Auth] 登录失败：studentNo={}，原因=账号已禁用", maskStudentNo(user.getStudentNo()));
             throw new BizException(ErrorCode.ACCOUNT_DISABLED, "账号已被禁用，请联系管理员");
         }
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            throw new BizException(ErrorCode.LOGIN_FAILED, "学号或密码错误");
+            int remaining = loginAttemptService.onFailure(request.studentNo(), clientIp);
+            log.warn("[Auth] 登录失败：studentNo={}，原因=密码错误，剩余尝试次数={}",
+                    maskStudentNo(user.getStudentNo()), remaining);
+            throw loginFailure(remaining);
         }
 
+        loginAttemptService.onSuccess(request.studentNo(), clientIp);
         user.setLastLoginAt(LocalDateTime.now());
         appUserRepository.save(user);
 
         JwtService.IssuedToken issued = jwtService.issue(user);
-        log.info("[Auth] 登录成功：studentNo={}，role={}", user.getStudentNo(), user.getRole());
+        log.info("[Auth] 登录成功：studentNo={}，role={}，来源IP={}",
+                maskStudentNo(user.getStudentNo()), user.getRole(), clientIp);
         return AuthResponse.of(issued.token(), issued.expiresInSeconds(), UserResponse.from(user));
+    }
+
+    /**
+     * 凭据错误统一口径：未达上限一律 40104（不区分学号是否存在、密码是否错误），
+     * 达到上限的那一次改为 42901，并带上配置的锁定时长。
+     */
+    private BizException loginFailure(int remaining) {
+        if (remaining > 0) {
+            return new BizException(ErrorCode.LOGIN_FAILED, "学号或密码错误");
+        }
+        return new BizException(ErrorCode.TOO_MANY_REQUESTS,
+                "登录失败次数过多，请 " + loginAttemptService.lockMinutes() + " 分钟后再试");
+    }
+
+    /** 日志里只留部分学号，避免整份学号清单落进日志文件。 */
+    private static String maskStudentNo(String studentNo) {
+        if (studentNo == null || studentNo.length() <= 5) {
+            return "****";
+        }
+        return studentNo.substring(0, 3) + "****" + studentNo.substring(studentNo.length() - 2);
     }
 
     @Override

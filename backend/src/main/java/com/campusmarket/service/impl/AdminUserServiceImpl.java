@@ -4,7 +4,9 @@ import com.campusmarket.common.BizException;
 import com.campusmarket.common.ErrorCode;
 import com.campusmarket.dto.UserResponse;
 import com.campusmarket.entity.AppUser;
+import com.campusmarket.entity.AuditLog;
 import com.campusmarket.repository.AppUserRepository;
+import com.campusmarket.repository.AuditLogRepository;
 import com.campusmarket.service.AdminUserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -23,18 +25,40 @@ public class AdminUserServiceImpl implements AdminUserService {
     private static final Set<String> ASSIGNABLE_ROLES = Set.of("STUDENT", "ADMIN", "SUPER_ADMIN");
 
     private final AppUserRepository appUserRepository;
+    private final AuditLogRepository auditLogRepository;
 
     @Override
     @Transactional
-    public UserResponse updateRole(Long userId, String role) {
+    public UserResponse updateRole(Long userId, String role, Long operatorId) {
         if (!ASSIGNABLE_ROLES.contains(role)) {
             throw new BizException(ErrorCode.VALIDATION_FAILED, "未知角色：" + role);
+        }
+        if (userId.equals(operatorId)) {
+            // 自己改自己：既可自降权限把唯一超管锁死，也可视为越权自升，直接禁止
+            throw new BizException(ErrorCode.VALIDATION_FAILED, "不能修改自己的角色，请让其他超级管理员操作");
         }
 
         AppUser user = appUserRepository.findById(userId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "用户不存在"));
 
+        String before = user.getRole();
         user.setRole(role);
-        return UserResponse.from(appUserRepository.saveAndFlush(user));
+        AppUser saved = appUserRepository.saveAndFlush(user);
+        writeAudit(operatorId, userId, before, role);
+        return UserResponse.from(saved);
+    }
+
+    /**
+     * 角色变更必须留痕：这是最容易出现"悄悄提权"的操作，
+     * 没有审计就无法在事后回答"谁在什么时候把自己/别人升成了管理员"。
+     */
+    private void writeAudit(Long operatorId, Long targetUserId, String before, String after) {
+        AuditLog log = new AuditLog();
+        log.setOperatorId(operatorId);
+        log.setAction("ADMIN_ROLE_UPDATE");
+        log.setTargetType("USER");
+        log.setTargetId(targetUserId);
+        log.setDetailJson("{\"from\":\"" + before + "\",\"to\":\"" + after + "\"}");
+        auditLogRepository.save(log);
     }
 }

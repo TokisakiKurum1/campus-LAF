@@ -109,7 +109,8 @@ public class DataSeeder implements CommandLineRunner {
                 categories.size(), locations.size(), students.size() + 2, students.size(),
                 items.size(), ITEM_STATUS_PLAN.stream().distinct().count(),
                 claimCount, 6);
-        log.info("[DataSeeder] 测试账号密码统一为 {}，仅限本地开发使用", RAW_PASSWORD);
+        // 口令不落日志：测试账号口令见 README（仅本地开发），日志里只说明"已写入加密串"
+        log.info("[DataSeeder] 测试账号口令已用 BCrypt 写入，口令本身不打印；如需登录请查阅 README 的开发账号说明");
     }
 
     /**

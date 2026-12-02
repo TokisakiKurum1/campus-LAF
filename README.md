@@ -25,7 +25,8 @@
 | [docs/03-状态机.md](docs/03-状态机.md) | 失物信息与认领单的状态流转、谁能做、前置条件与并发规则 |
 | [docs/04-权限.md](docs/04-权限.md) | 权限点清单、角色权限矩阵、数据权限规则、接口与权限点对照，以及"管理员不参与交易"的业务红线 |
 | [docs/05-接口清单.md](docs/05-接口清单.md) | P0 功能的 RESTful 接口契约：路径、方法、权限与状态变更对照 |
-| [docs/06-数据模型.md](docs/06-数据模型.md) | P0 的 12 张表结构、表关系、枚举对照、索引与"唯一已确认认领单"的数据库兜底方案 |
+| [docs/06-测试报告.md](docs/06-测试报告.md) | 测试范围、各模块用例与通过情况、service 层覆盖率、问题修复记录与遗留风险（数字取自真实运行） |
+| [docs/07-数据模型.md](docs/07-数据模型.md) | P0 的 12 张表结构、表关系、枚举对照、索引与"唯一已确认认领单"的数据库兜底方案 |
 | [skills/api-testing/SKILL.md](skills/api-testing/SKILL.md) | 接口自动测试规范：用例矩阵、两档测试、测试库隔离与交付模板 |
 | [skills/code-review/SKILL.md](skills/code-review/SKILL.md) | 代码审查规范：8 个审查维度、P0–P3 严重度、问题表与验证要求 |
 | [RULES.md](RULES.md) | 协作与工作方式约定，动手前先读 |
@@ -54,7 +55,7 @@ mvn spring-boot:run  # 启动服务，监听 8080
 - 需要连 MySQL 时，先把 `.env.example` 里的 `DB_*`、`JWT_SECRET` 配成环境变量，再以 `mvn spring-boot:run -Dspring-boot.run.profiles=dev` 启动。启动前先建库：`CREATE DATABASE campus_laf DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;`
 - `dev` 下表结构完全由 Flyway 管理：`V1__init.sql` 建 12 张业务表（含 CHECK 约束、索引与生成列唯一索引），`V2__seed_dict.sql` 导入分类 / 地点 / 帮助页初始数据，`V3__permission.sql` 建 `permission` / `role_permission` 两张权限配置表；`spring.jpa.hibernate.ddl-auto=validate` 只校验、不改表。
 - 验证迁移结果：`SHOW TABLES;` 应看到 12 张业务表加 `flyway_schema_history`，并且 `SELECT * FROM flyway_schema_history` 里 `v1`、`v2` 两条 `success = 1`。
-- `mvn test` 中的 `PermissionIntegrationTest` 会激活 `test` profile 连**测试库** `campus_laf_test`（Flyway 首次运行自动建表并迁移到 v3），运行前先建库：`CREATE DATABASE campus_laf_test DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;`；该测试用 `@Transactional` 自动回滚，不会污染测试库。
+- `mvn test` 中的 `PermissionIntegrationTest` 会激活 `test` profile 连**测试库** `campus_laf_test`（Flyway 首次运行自动建表并迁移到最新版本，当前为 v5），运行前先建库：`CREATE DATABASE campus_laf_test DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;`；该测试用 `@Transactional` 自动回滚，不会污染测试库。
 - `dev` 启动时还会执行 `config/DataSeeder.java` 写开发种子数据（仅 `dev` profile，`prod` 不会触发；入口先判断账号是否已存在，重复启动只打印「已初始化，跳过」）：
   - 分类补齐到 10 个（V2 已带 7 个，种子补 `SPORTS`、`UMBRELLA`、`JEWELRY`）
   - 账号 22 个：20 名学生 `2024001`–`2024020`、管理员 `admin01`、超级管理员 `root01`，密码统一 `Test@1234`（BCrypt 存储）
@@ -112,4 +113,4 @@ campus-LAF/
 └── CHANGELOG.md
 ```
 
-> 说明：后端骨架（Spring Boot 4.1.3 + Java 21）与前端骨架（Vue 3 + Vite + Element Plus）均可启动；数据库已由 Flyway 接管，12 张 P0 业务表、2 张权限配置表与基础字典可在 `dev` profile 下自动迁移，`dev` 启动时另有 `DataSeeder` 写入 22 个测试账号、50 条失物信息、25 条认领单，以及 36 个权限点与 61 条角色授权；业务接口与业务页面仍在逐步补齐。
+> 说明：后端骨架（Spring Boot 4.1.3 + Java 21）与前端骨架（Vue 3 + Vite + Element Plus）均可启动；数据库已由 Flyway 接管，12 张 P0 业务表、2 张权限配置表、评价表与基础字典可在 `dev` profile 下自动迁移，`dev` 启动时另有 `DataSeeder` 写入 22 个测试账号、50 条失物信息、25 条认领单，以及 37 个权限点与 64 条角色授权；业务接口与业务页面仍在逐步补齐。

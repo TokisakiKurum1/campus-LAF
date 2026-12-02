@@ -23,7 +23,7 @@ public class AuditLog extends BaseEntity {
     @Column(name = "operator_id")
     private Long operatorId;
 
-    /** ITEM_APPROVE / ITEM_REJECT / ITEM_TAKEDOWN / ITEM_BATCH_APPROVE / ITEM_BATCH_REJECT / ADMIN_CREATE / LOGIN / LOGOUT */
+    /** ITEM_APPROVE / ITEM_REJECT / ITEM_TAKEDOWN / ITEM_BATCH_APPROVE / ITEM_BATCH_REJECT / ADMIN_CREATE / ADMIN_ROLE_UPDATE / LOGIN / LOGOUT */
     @Column(name = "action", nullable = false, length = 30)
     private String action;
 

@@ -7,6 +7,11 @@ import com.campusmarket.dto.UserResponse;
  */
 public interface AdminUserService {
 
-    /** 修改用户角色；只有超级管理员拥有入口（`admin:list`）。 */
-    UserResponse updateRole(Long userId, String role);
+    /**
+     * 修改用户角色。
+     *
+     * <p>入口权限是 {@code admin:create}（账号管理），只授予超级管理员；
+     * 这里额外要求操作人一并传入，用于自改校验与审计日志。</p>
+     */
+    UserResponse updateRole(Long userId, String role, Long operatorId);
 }

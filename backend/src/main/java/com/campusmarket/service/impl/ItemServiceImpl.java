@@ -58,7 +58,10 @@ public class ItemServiceImpl implements ItemService {
         // 先审后发：草稿态走状态机的 SUBMIT 落到"待审核"，不直接写状态字符串
         item.setStatus(ItemStatusMachine.next(ItemStatusMachine.DRAFT, Action.SUBMIT));
 
-        return ItemResponse.from(itemRepository.saveAndFlush(item));
+        Item saved = itemRepository.saveAndFlush(item);
+        log.info("[Item] 发布失物信息：itemId={}，publisherId={}，type={}，status={}",
+                saved.getId(), publisherId, saved.getType(), saved.getStatus());
+        return ItemResponse.from(saved);
     }
 
     @Override
@@ -86,6 +89,8 @@ public class ItemServiceImpl implements ItemService {
 
         // 用 saveAndFlush：@UpdateTimestamp 在 flush 时才写入，直接 save 会让响应里的 updatedAt 还是旧值。
         Item saved = itemRepository.saveAndFlush(item);
+        log.info("[Item] 修改失物信息：itemId={}，operatorId={}，status={}",
+                saved.getId(), currentUserId, saved.getStatus());
         return ItemResponse.from(saved);
     }
 
@@ -96,7 +101,10 @@ public class ItemServiceImpl implements ItemService {
         item.setStatus(ItemStatusMachine.next(item.getStatus(), Action.SUBMIT));
         // 重新提交时清掉上一次的驳回原因，避免"待审核"的信息还挂着旧的驳回文案
         item.setRejectReason(null);
-        return ItemResponse.from(itemRepository.saveAndFlush(item));
+        Item saved = itemRepository.saveAndFlush(item);
+        log.info("[Item] 重新提交审核：itemId={}，operatorId={}，status={}",
+                saved.getId(), currentUserId, saved.getStatus());
+        return ItemResponse.from(saved);
     }
 
     @Override
@@ -104,7 +112,10 @@ public class ItemServiceImpl implements ItemService {
     public ItemResponse relist(Long id, Long currentUserId) {
         Item item = requireOwned(id, currentUserId);
         item.setStatus(ItemStatusMachine.next(item.getStatus(), Action.RELIST));
-        return ItemResponse.from(itemRepository.saveAndFlush(item));
+        Item saved = itemRepository.saveAndFlush(item);
+        log.info("[Item] 重新上架：itemId={}，operatorId={}，status={}",
+                saved.getId(), currentUserId, saved.getStatus());
+        return ItemResponse.from(saved);
     }
 
     @Override

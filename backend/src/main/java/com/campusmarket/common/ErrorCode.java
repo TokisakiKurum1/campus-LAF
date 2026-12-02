@@ -28,9 +28,11 @@ public enum ErrorCode {
     OPTIMISTIC_LOCK(40902, "并发冲突", HttpStatus.CONFLICT),
     DUPLICATE(40903, "数据已存在", HttpStatus.CONFLICT),
 
+    PAYLOAD_TOO_LARGE(41301, "请求体过大", HttpStatus.PAYLOAD_TOO_LARGE),
+
     TOO_MANY_REQUESTS(42901, "请求过于频繁", HttpStatus.TOO_MANY_REQUESTS),
 
-    SYSTEM_ERROR(50001, "系统异常", HttpStatus.INTERNAL_SERVER_ERROR),
+    SYSTEM_ERROR(50001, "服务器内部错误", HttpStatus.INTERNAL_SERVER_ERROR),
     DATABASE_ERROR(50002, "数据库异常", HttpStatus.INTERNAL_SERVER_ERROR),
 
     AUTH_PROVIDER_FAILED(10001, "学校统一认证失败", HttpStatus.BAD_REQUEST),

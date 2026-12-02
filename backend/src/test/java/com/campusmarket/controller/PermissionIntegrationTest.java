@@ -161,7 +161,7 @@ class PermissionIntegrationTest {
     }
 
     @Test
-    @DisplayName("5. 学生修改用户角色（无 admin:list） → 403 + 40301")
+    @DisplayName("5. 学生修改用户角色（无 admin:create） → 403 + 40301")
     void studentCannotUpdateUserRole() throws Exception {
         mockMvc.perform(put("/api/admin/users/" + studentB.getId() + "/roles")
                         .header("Authorization", bearer(studentA))
