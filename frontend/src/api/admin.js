@@ -23,3 +23,13 @@ export const updateUserRole = (userId, role) => request.put(`/admin/users/${user
 
 /** 只读矩阵：数据源是后端 RoleAuthority，不是可在线编辑的配置表 */
 export const listPermissionMatrix = () => request.get('/admin/permissions')
+
+/**
+ * 批量审核：一次最多 50 条，action 只能是 APPROVE / REJECT。
+ * 返回 { processed, skipped, skippedIds }，被跳过的通常是状态已变或已被别人处理。
+ */
+export const batchReview = (itemIds, action, reason) =>
+  request.post('/admin/reviews/batch', { itemIds, action, reason })
+
+/** 统计看板：管理员（review:list）与超管（admin:list）都可读 */
+export const fetchStats = () => request.get('/admin/stats')

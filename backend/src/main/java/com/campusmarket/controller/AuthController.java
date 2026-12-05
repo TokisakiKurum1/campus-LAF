@@ -53,4 +53,14 @@ public class AuthController {
     public ApiResponse<UserResponse> me(@AuthenticationPrincipal AuthUser principal) {
         return ApiResponse.ok(authService.currentUser(principal.id()));
     }
+
+    /**
+     * 登出：无状态 JWT，服务端只记审计日志；客户端负责丢弃令牌。
+     */
+    @PostMapping("/logout")
+    @PreAuthorize("hasAuthority('auth:logout')")
+    public ApiResponse<Void> logout(@AuthenticationPrincipal AuthUser principal) {
+        authService.logout(principal.id());
+        return ApiResponse.ok();
+    }
 }

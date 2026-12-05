@@ -1,6 +1,7 @@
 package com.campusmarket.controller;
 
 import com.campusmarket.common.ApiResponse;
+import com.campusmarket.dto.CloseItemRequest;
 import com.campusmarket.dto.ItemCreateRequest;
 import com.campusmarket.dto.ItemResponse;
 import com.campusmarket.dto.ItemUpdateRequest;
@@ -9,6 +10,7 @@ import com.campusmarket.security.AuthUser;
 import com.campusmarket.service.ItemService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,6 +21,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDate;
 
 /**
  * 失物信息接口。
@@ -35,14 +39,21 @@ public class ItemController {
 
     private final ItemService itemService;
 
-    /** 公开列表：分页 + 分类筛选 + 关键词搜索 + 最新发布排序。 */
+    /** 公开列表：分页 + 分类/类型/地点/关键词/发生时间区间筛选 + 最新/最早排序。 */
     @GetMapping
     public ApiResponse<PageResponse<ItemResponse>> list(@RequestParam(defaultValue = "1") int page,
                                                         @RequestParam(defaultValue = "20") int pageSize,
                                                         @RequestParam(required = false) Long categoryId,
+                                                        @RequestParam(required = false) String type,
+                                                        @RequestParam(required = false) Long locationId,
                                                         @RequestParam(required = false) String keyword,
+                                                        @RequestParam(required = false)
+                                                        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
+                                                        @RequestParam(required = false)
+                                                        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
                                                         @RequestParam(defaultValue = "latest") String sort) {
-        return ApiResponse.ok(itemService.listPublic(page, pageSize, categoryId, keyword, sort));
+        return ApiResponse.ok(itemService.listPublic(
+                page, pageSize, categoryId, keyword, type, locationId, dateFrom, dateTo, sort));
     }
 
     /** 公开详情：只对已公开/认领中可见，联系方式脱敏。 */
@@ -102,5 +113,31 @@ public class ItemController {
     public ApiResponse<ItemResponse> relist(@PathVariable Long id,
                                             @AuthenticationPrincipal AuthUser principal) {
         return ApiResponse.ok(itemService.relist(id, principal.id()));
+    }
+
+    /** 关闭：已公开/已驳回 → 已关闭；有进行中的认领申请时返回 40901。 */
+    @PostMapping("/{id}/close")
+    @PreAuthorize("hasAuthority('item:close-own')")
+    public ApiResponse<ItemResponse> close(@PathVariable Long id,
+                                           @Valid @RequestBody(required = false) CloseItemRequest request,
+                                           @AuthenticationPrincipal AuthUser principal) {
+        String reason = request == null ? null : request.reason();
+        return ApiResponse.ok(itemService.close(id, reason, principal.id()));
+    }
+
+    /** 复制再发布：已关闭/已过期/已驳回 → 新的待审核记录（图片一并复制）。 */
+    @PostMapping("/{id}/duplicate")
+    @PreAuthorize("hasAuthority('item:duplicate-own')")
+    public ApiResponse<ItemResponse> duplicate(@PathVariable Long id,
+                                               @AuthenticationPrincipal AuthUser principal) {
+        return ApiResponse.ok(itemService.duplicate(id, principal.id()));
+    }
+
+    /** 续期：到期前 3 天内顺延 30 天。 */
+    @PostMapping("/{id}/renew")
+    @PreAuthorize("hasAuthority('item:renew-own')")
+    public ApiResponse<ItemResponse> renew(@PathVariable Long id,
+                                           @AuthenticationPrincipal AuthUser principal) {
+        return ApiResponse.ok(itemService.renew(id, principal.id()));
     }
 }

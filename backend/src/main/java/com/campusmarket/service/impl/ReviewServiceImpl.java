@@ -2,6 +2,7 @@ package com.campusmarket.service.impl;
 
 import com.campusmarket.common.BizException;
 import com.campusmarket.common.ErrorCode;
+import com.campusmarket.dto.BatchReviewResponse;
 import com.campusmarket.dto.ItemResponse;
 import com.campusmarket.dto.PageResponse;
 import com.campusmarket.entity.AuditLog;
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -34,6 +36,7 @@ public class ReviewServiceImpl implements ReviewService {
 
     private static final int EXPIRE_DAYS = 30;
     private static final int MAX_PAGE_SIZE = 50;
+    private static final int MAX_BATCH_SIZE = 50;
 
     private final ItemRepository itemRepository;
     private final AuditLogRepository auditLogRepository;
@@ -117,6 +120,49 @@ public class ReviewServiceImpl implements ReviewService {
         log.info("[Review] 信息下架：itemId={}，operatorId={}，{} -> {}，原因={}，联动失效认领单 {} 条",
                 itemId, operatorId, from, to, trimmed, pendingClaims.size());
         return ItemResponse.from(saved);
+    }
+
+    @Override
+    @Transactional
+    public BatchReviewResponse batch(List<Long> itemIds, String action, String reason, Long operatorId) {
+        if (itemIds == null || itemIds.isEmpty()) {
+            throw new BizException(ErrorCode.VALIDATION_FAILED, "请选择至少一条待审信息");
+        }
+        if (itemIds.size() > MAX_BATCH_SIZE) {
+            throw new BizException(ErrorCode.VALIDATION_FAILED, "单次最多审核 " + MAX_BATCH_SIZE + " 条");
+        }
+        String normalizedAction = action == null ? "" : action.trim().toUpperCase();
+        String trimmedReason = reason == null ? null : reason.trim();
+        if ("REJECT".equals(normalizedAction) && (trimmedReason == null || trimmedReason.isBlank())) {
+            throw new BizException(ErrorCode.VALIDATION_FAILED, "驳回原因不能为空");
+        }
+        if (!"APPROVE".equals(normalizedAction) && !"REJECT".equals(normalizedAction)) {
+            throw new BizException(ErrorCode.VALIDATION_FAILED, "审核动作只能是 APPROVE 或 REJECT");
+        }
+
+        int processed = 0;
+        List<Long> skipped = new ArrayList<>();
+        // 逐条处理：状态不允许（已被审核过）的条目跳过并记下来，不整批失败
+        for (Long itemId : itemIds) {
+            try {
+                if ("APPROVE".equals(normalizedAction)) {
+                    approve(itemId, operatorId);
+                } else {
+                    reject(itemId, operatorId, trimmedReason);
+                }
+                processed++;
+            } catch (BizException ex) {
+                // 只有"状态不允许/不存在"这类可预期的业务异常才跳过；其它异常继续抛出
+                if (ex.getErrorCode() != ErrorCode.STATE_CONFLICT && ex.getErrorCode() != ErrorCode.NOT_FOUND) {
+                    throw ex;
+                }
+                skipped.add(itemId);
+                log.warn("[Review] 批量审核跳过：itemId={}，原因={}", itemId, ex.getMessage());
+            }
+        }
+        log.info("[Review] 批量审核完成：action={}，operatorId={}，成功 {} 条，跳过 {} 条",
+                normalizedAction, operatorId, processed, skipped.size());
+        return new BatchReviewResponse(processed, skipped.size(), skipped);
     }
 
     private Item requireItem(Long itemId) {

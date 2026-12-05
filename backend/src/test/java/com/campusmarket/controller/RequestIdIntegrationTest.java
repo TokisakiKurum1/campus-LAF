@@ -8,6 +8,8 @@ import com.campusmarket.repository.ClaimRepository;
 import com.campusmarket.repository.ClaimReviewRepository;
 import com.campusmarket.repository.ItemRepository;
 import com.campusmarket.repository.LocationRepository;
+import com.campusmarket.repository.HelpContentRepository;
+import com.campusmarket.repository.MessageRepository;
 import com.campusmarket.security.RequestIdFilter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,6 +37,10 @@ class RequestIdIntegrationTest {
 
     @MockitoBean
     private AppUserRepository appUserRepository;
+@MockitoBean
+    private MessageRepository messageRepository;
+    @MockitoBean
+    private HelpContentRepository helpContentRepository;
 
     @MockitoBean
     private AttachmentRepository attachmentRepository;

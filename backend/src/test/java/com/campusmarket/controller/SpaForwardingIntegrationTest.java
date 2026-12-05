@@ -8,6 +8,8 @@ import com.campusmarket.repository.ClaimRepository;
 import com.campusmarket.repository.ClaimReviewRepository;
 import com.campusmarket.repository.ItemRepository;
 import com.campusmarket.repository.LocationRepository;
+import com.campusmarket.repository.HelpContentRepository;
+import com.campusmarket.repository.MessageRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +42,10 @@ class SpaForwardingIntegrationTest {
     /** local profile 不加载 JPA，Service 依赖的仓储需要 mock 才能装配上下文。 */
     @MockitoBean
     private AppUserRepository appUserRepository;
+@MockitoBean
+    private MessageRepository messageRepository;
+    @MockitoBean
+    private HelpContentRepository helpContentRepository;
 
     @MockitoBean
     private AttachmentRepository attachmentRepository;

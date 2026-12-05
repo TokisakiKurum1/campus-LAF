@@ -11,6 +11,7 @@ import com.campusmarket.repository.ClaimRepository;
 import com.campusmarket.repository.ItemRepository;
 import com.campusmarket.service.ClaimService;
 import com.campusmarket.service.ItemStatusMachine;
+import com.campusmarket.service.MessageService;
 import com.campusmarket.service.OrderStatusMachine;
 import com.campusmarket.service.OrderStatusMachine.Action;
 import lombok.RequiredArgsConstructor;
@@ -52,6 +53,7 @@ public class ClaimServiceImpl implements ClaimService {
 
     private final ClaimRepository claimRepository;
     private final ItemRepository itemRepository;
+    private final MessageService messageService;
 
     @Override
     @Transactional
@@ -136,6 +138,13 @@ public class ClaimServiceImpl implements ClaimService {
         }
         claimRepository.saveAll(others);
         claimRepository.saveAndFlush(claim);
+        // 站内通知：被接受的一方 + 被系统取消的其他申请人（对方不必自己刷页面才知道结果）
+        messageService.notify(claim.getClaimantId(), "CLAIM_ACCEPTED", "认领申请已通过",
+                "你申请认领的《" + item.getTitle() + "》已被发布者确认，请按约定完成交接。", "CLAIM", claim.getId());
+        for (Claim other : others) {
+            messageService.notify(other.getClaimantId(), "CLAIM_CANCELLED", "认领申请已取消",
+                    "《" + item.getTitle() + "》已被其他申请人确认，你的申请自动取消。", "CLAIM", other.getId());
+        }
         itemRepository.saveAndFlush(item);
 
         log.info("[Claim] 确认认领：claimId={}, itemId={}, 同步取消 {} 条待处理申请", claimId, item.getId(), others.size());
@@ -155,6 +164,8 @@ public class ClaimServiceImpl implements ClaimService {
         claim.setStatus(OrderStatusMachine.next(claim.getStatus(), Action.REJECT));
         claim.setRejectReason(reason.trim());
         claimRepository.saveAndFlush(claim);
+        messageService.notify(claim.getClaimantId(), "CLAIM_REJECTED", "认领申请被拒绝",
+                "《" + item.getTitle() + "》的发布者拒绝了你的申请，原因：" + claim.getRejectReason(), "CLAIM", claim.getId());
         log.info("[Claim] 拒绝认领：claimId={}, itemId={}, operatorId={}, 原因={}",
                 claimId, item.getId(), currentUserId, claim.getRejectReason());
         return ClaimResponse.from(claim);
@@ -226,6 +237,11 @@ public class ClaimServiceImpl implements ClaimService {
                 itemRepository.saveAndFlush(item);
             }
             log.info("[Claim] 交接完成：claimId={}, itemId={}", claimId, item.getId());
+            // 双方都该收到"交接已完成"的通知（谁点最后一下不一定，所以两个人都发）
+            messageService.notify(claim.getClaimantId(), "CLAIM_COMPLETED", "交接已完成",
+                    "《" + item.getTitle() + "》的交接已确认完成，可以互相评价。", "CLAIM", claim.getId());
+            messageService.notify(item.getPublisherId(), "CLAIM_COMPLETED", "交接已完成",
+                    "《" + item.getTitle() + "》的交接已确认完成，可以互相评价。", "CLAIM", claim.getId());
         }
         claimRepository.saveAndFlush(claim);
         return ClaimResponse.from(claim);

@@ -25,4 +25,10 @@ public interface AuthService {
 
     /** 当前登录人信息。 */
     UserResponse currentUser(Long userId);
+
+    /**
+     * 登出：JWT 无状态，服务端不维护会话，这里只做审计日志；
+     * 令牌在客户端丢弃，剩余有效期内仍可用（已知取舍，见安全审查记录）。
+     */
+    void logout(Long userId);
 }

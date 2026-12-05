@@ -8,8 +8,10 @@ import com.campusmarket.dto.ItemUpdateRequest;
 import com.campusmarket.dto.PageResponse;
 import com.campusmarket.entity.Attachment;
 import com.campusmarket.entity.Item;
+import com.campusmarket.entity.Claim;
 import com.campusmarket.repository.AttachmentRepository;
 import com.campusmarket.repository.CategoryRepository;
+import com.campusmarket.repository.ClaimRepository;
 import com.campusmarket.repository.ItemRepository;
 import com.campusmarket.repository.LocationRepository;
 import com.campusmarket.service.ItemService;
@@ -22,6 +24,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -29,6 +33,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -52,6 +57,16 @@ public class ItemServiceImpl implements ItemService {
     private final CategoryRepository categoryRepository;
     private final LocationRepository locationRepository;
     private final AttachmentRepository attachmentRepository;
+    private final ClaimRepository claimRepository;
+
+    /** 关闭前检查：这些状态的认领单代表"还有人在等/已确认"，不能直接关闭信息。 */
+    private static final List<String> ACTIVE_CLAIM_STATUSES = List.of("PENDING", "ACCEPTED");
+    /** 可复制再发布的源状态：已关闭 / 已过期 / 已驳回。 */
+    private static final Set<String> DUPLICABLE_STATUSES = Set.of("CLOSED", "EXPIRED", "REJECTED");
+    /** 续期窗口：到期前 3 天内（或已过期但还没被扫到）才允许。 */
+    private static final int RENEW_WINDOW_DAYS = 3;
+    /** 一次续期顺延的天数，与审核通过时一致。 */
+    private static final int RENEW_DAYS = 30;
 
     @Override
     @Transactional
@@ -151,6 +166,90 @@ public class ItemServiceImpl implements ItemService {
     }
 
     @Override
+    @Transactional
+    public ItemResponse close(Long id, String reason, Long currentUserId) {
+        Item item = requireOwned(id, currentUserId);
+        // 先做状态校验，再做认领单校验：状态不允许时直接 40901，不必多查一次
+        String next = ItemStatusMachine.next(item.getStatus(), Action.CLOSE);
+        List<Claim> activeClaims = claimRepository.findByItemIdAndStatusIn(id, ACTIVE_CLAIM_STATUSES);
+        if (!activeClaims.isEmpty()) {
+            throw new BizException(ErrorCode.STATE_CONFLICT, "该信息还有进行中的认领申请，请先处理后再关闭");
+        }
+        item.setStatus(next);
+        item.setCloseReason(reason == null || reason.isBlank() ? "发布者主动关闭" : reason.trim());
+        Item saved = itemRepository.saveAndFlush(item);
+        log.info("[Item] 关闭信息：itemId={}，operatorId={}，status={}",
+                saved.getId(), currentUserId, saved.getStatus());
+        return ItemResponse.from(saved, imagesOf(saved.getId()));
+    }
+
+    @Override
+    @Transactional
+    public ItemResponse duplicate(Long id, Long currentUserId) {
+        Item source = requireOwned(id, currentUserId);
+        if (!DUPLICABLE_STATUSES.contains(source.getStatus())) {
+            throw new BizException(ErrorCode.STATE_CONFLICT,
+                    "只有已关闭、已过期或已驳回的信息可以复制再发布");
+        }
+        Item copy = new Item();
+        copy.setPublisherId(currentUserId);
+        copy.setType(source.getType());
+        copy.setCategoryId(source.getCategoryId());
+        copy.setLocationId(source.getLocationId());
+        copy.setTitle(source.getTitle());
+        copy.setDescription(source.getDescription());
+        copy.setEventTime(source.getEventTime());
+        copy.setContactName(source.getContactName());
+        copy.setContactPhone(source.getContactPhone());
+        // 新记录重新走审核，不继承上一条的发布时间与到期时间
+        copy.setStatus(ItemStatusMachine.next(ItemStatusMachine.DRAFT, Action.SUBMIT));
+
+        Item saved = itemRepository.saveAndFlush(copy);
+        // 图片跟着复制一份，attachment 的 owner_id 指向新记录
+        List<String> images = imagesOf(source.getId());
+        persistImages(saved.getId(), images);
+        log.info("[Item] 复制再发布：sourceId={}，newId={}，operatorId={}，images={}",
+                source.getId(), saved.getId(), currentUserId, images.size());
+        return ItemResponse.from(saved, images);
+    }
+
+    @Override
+    @Transactional
+    public ItemResponse renew(Long id, Long currentUserId) {
+        Item item = requireOwned(id, currentUserId);
+        if (!ItemStatusMachine.PUBLIC_STATUSES.contains(item.getStatus())) {
+            throw new BizException(ErrorCode.STATE_CONFLICT, "只有已公开或认领中的信息可以续期");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime expireAt = item.getExpireAt();
+        if (expireAt != null && expireAt.isAfter(now.plusDays(RENEW_WINDOW_DAYS))) {
+            throw new BizException(ErrorCode.STATE_CONFLICT, "到期前 3 天内才可续期");
+        }
+        // 过期扫描还没跑的情况下，从当前时间重新起算，避免续期后仍然是过去时间
+        LocalDateTime base = (expireAt == null || expireAt.isBefore(now)) ? now : expireAt;
+        item.setExpireAt(base.plusDays(RENEW_DAYS));
+        Item saved = itemRepository.saveAndFlush(item);
+        log.info("[Item] 续期：itemId={}，operatorId={}，expireAt={}",
+                saved.getId(), currentUserId, saved.getExpireAt());
+        return ItemResponse.from(saved, imagesOf(saved.getId()));
+    }
+
+    @Override
+    @Transactional
+    public int expireOverdue() {
+        List<Item> overdue = itemRepository.findByStatusInAndExpireAtBefore(
+                ItemStatusMachine.PUBLIC_STATUSES, LocalDateTime.now());
+        for (Item item : overdue) {
+            item.setStatus(ItemStatusMachine.next(item.getStatus(), Action.EXPIRE));
+        }
+        if (!overdue.isEmpty()) {
+            itemRepository.saveAll(overdue);
+            log.info("[Item] 过期扫描：{} 条已公开/认领中的信息置为已过期", overdue.size());
+        }
+        return overdue.size();
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public ItemResponse detail(Long id) {
         Item item = itemRepository.findById(id)
@@ -161,19 +260,32 @@ public class ItemServiceImpl implements ItemService {
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<ItemResponse> listPublic(int page, int pageSize, Long categoryId, String keyword, String sort) {
-        if (sort != null && !sort.isBlank() && !"latest".equals(sort)) {
+    public PageResponse<ItemResponse> listPublic(int page, int pageSize, Long categoryId, String keyword, String type,
+                                                 Long locationId, LocalDate dateFrom, LocalDate dateTo, String sort) {
+        Sort.Direction direction;
+        if (sort == null || sort.isBlank() || "latest".equals(sort)) {
+            direction = Sort.Direction.DESC;
+        } else if ("oldest".equals(sort)) {
+            direction = Sort.Direction.ASC;
+        } else {
             throw new BizException(ErrorCode.VALIDATION_FAILED, "暂不支持该排序方式");
         }
 
         PageRequest pageable = PageRequest.of(
                 normalizePage(page),
                 normalizePageSize(pageSize),
-                Sort.by(Sort.Direction.DESC, "publishedAt").and(Sort.by(Sort.Direction.DESC, "id"))
+                Sort.by(direction, "publishedAt").and(Sort.by(direction, "id"))
         );
 
         org.springframework.data.domain.Page<Item> result =
-                itemRepository.searchPublic(categoryId, normalizeKeyword(keyword), pageable);
+                itemRepository.searchPublic(
+                        categoryId,
+                        normalizeKeyword(type),
+                        locationId,
+                        normalizeKeyword(keyword),
+                        dateFrom == null ? null : dateFrom.atStartOfDay(),
+                        dateTo == null ? null : dateTo.atTime(23, 59, 59),
+                        pageable);
         // 一页一次查询取回全部图片，避免逐条查（N+1）
         Map<Long, List<String>> images = imagesOfItems(result.getContent());
 

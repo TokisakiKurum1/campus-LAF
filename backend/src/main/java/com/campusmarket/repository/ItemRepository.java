@@ -9,6 +9,8 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -18,6 +20,9 @@ import java.util.Optional;
 public interface ItemRepository extends JpaRepository<Item, Long> {
 
     List<Item> findByStatus(String status);
+
+    /** 定时过期扫描：按状态与到期时间筛。 */
+    List<Item> findByStatusInAndExpireAtBefore(Collection<String> statuses, LocalDateTime before);
 
     /** 我的发布：本人可见全部状态（含待审核、已驳回、已下架）。 */
     Page<Item> findByPublisherId(Long publisherId, Pageable pageable);
@@ -34,19 +39,29 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
     Optional<Item> findByIdForUpdate(@Param("id") Long id);
 
     /**
-     * 公开检索：只返回"已公开 / 认领中"，分类与关键词可选，关键词匹配标题或描述。
-     * 排序由 Pageable 传入（当前只支持"最新发布"：published_at desc, id desc）。
+     * 公开检索：只返回"已公开 / 认领中"。
+     *
+     * <p>筛选条件全部可选：分类、类型、地点、关键词（标题或描述）、发生时间区间；
+     * 排序由 Pageable 传入（最新发布 / 最早发布）。</p>
      */
     @Query("""
             select i from Item i
             where i.status in ('PUBLISHED', 'CLAIMING')
               and (:categoryId is null or i.categoryId = :categoryId)
+              and (:type is null or i.type = :type)
+              and (:locationId is null or i.locationId = :locationId)
               and (:keyword is null
                    or i.title like concat('%', :keyword, '%')
                    or i.description like concat('%', :keyword, '%'))
+              and (:dateFrom is null or i.eventTime >= :dateFrom)
+              and (:dateTo is null or i.eventTime <= :dateTo)
             """)
     Page<Item> searchPublic(@Param("categoryId") Long categoryId,
+                            @Param("type") String type,
+                            @Param("locationId") Long locationId,
                             @Param("keyword") String keyword,
+                            @Param("dateFrom") LocalDateTime dateFrom,
+                            @Param("dateTo") LocalDateTime dateTo,
                             Pageable pageable);
 
     /** 待审队列：只查待审核，支持按类型与关键词筛选。 */
@@ -61,4 +76,25 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
     Page<Item> searchPending(@Param("type") String type,
                              @Param("keyword") String keyword,
                              Pageable pageable);
+
+    /** 看板：按状态统计条数。 */
+    @Query("select i.status, count(i) from Item i group by i.status")
+    List<Object[]> countGroupByStatus();
+
+    /** 看板：按分类统计"在架 + 已归还"条数。 */
+    @Query("""
+            select i.categoryId, count(i) from Item i
+            where i.status in ('PUBLISHED', 'CLAIMING', 'RETURNED')
+            group by i.categoryId
+            """)
+    List<Object[]> countGroupByCategory();
+
+    /** 看板：最近 N 天每天新增条数（按创建日期分组）。 */
+    @Query("""
+            select function('date', i.createdAt), count(i) from Item i
+            where i.createdAt >= :from
+            group by function('date', i.createdAt)
+            order by function('date', i.createdAt)
+            """)
+    List<Object[]> countDailySince(@Param("from") LocalDateTime from);
 }

@@ -1,7 +1,10 @@
 package com.campusmarket.service;
 
+import com.campusmarket.dto.BatchReviewResponse;
 import com.campusmarket.dto.ItemResponse;
 import com.campusmarket.dto.PageResponse;
+
+import java.util.List;
 
 /**
  * 管理端审核接口。
@@ -21,4 +24,11 @@ public interface ReviewService {
 
     /** 违规下架：已公开/认领中 → 已下架，原因必填；进行中的认领单置为已失效。 */
     ItemResponse takedown(Long itemId, Long operatorId, String reason);
+
+    /**
+     * 批量审核：一次最多 50 条，逐条走与单条相同的状态机与审计。
+     *
+     * <p>个别条目状态不允许（已被别人审过）时跳过并计数，不整批回滚——管理员能看到哪些没成功。</p>
+     */
+    BatchReviewResponse batch(List<Long> itemIds, String action, String reason, Long operatorId);
 }

@@ -43,4 +43,8 @@ public interface ClaimRepository extends JpaRepository<Claim, Long> {
     List<Claim> findByStatusAndPublisherConfirmedAtBefore(String status, LocalDateTime before);
 
     List<Claim> findByStatusAndClaimantConfirmedAtBefore(String status, LocalDateTime before);
+
+    /** 看板：按状态统计认领单条数。 */
+    @Query("select c.status, count(c) from Claim c group by c.status")
+    List<Object[]> countGroupByStatus();
 }

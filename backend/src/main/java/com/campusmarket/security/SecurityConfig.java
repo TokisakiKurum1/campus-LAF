@@ -77,6 +77,8 @@ public class SecurityConfig {
                     auth.requestMatchers(HttpMethod.GET, "/api/items", "/api/items/{id:[0-9]+}").permitAll();
                     // 分类与地点字典：发布表单和筛选下拉要在未登录时也能取
                     auth.requestMatchers(HttpMethod.GET, "/api/dict/**").permitAll();
+        // 帮助页（取件流程/地点/时间/FAQ）是公开内容，未登录也能看
+        auth.requestMatchers(HttpMethod.GET, "/api/help").permitAll();
                     // 某人收到的评价是公开信息，不含联系方式
                     auth.requestMatchers(HttpMethod.GET, "/api/users/*/reviews").permitAll();
                     // 上传目录是公开的静态资源，图片本身不含隐私信息；路径用 UUID，不可枚举
@@ -86,8 +88,8 @@ public class SecurityConfig {
                     auth.requestMatchers(HttpMethod.GET,
                             "/index.html", "/assets/**", "/favicon.svg", "/favicon.ico").permitAll();
                     auth.requestMatchers(HttpMethod.GET,
-                            "/", "/login", "/register", "/403", "/my/**", "/admin/**").permitAll();
-                    // 前端业务页（详情/发布/编辑）刷新时同样要能拿到 index.html，数据仍由 /api/** 保护
+                            "/", "/login", "/register", "/403", "/help", "/my/**", "/admin/**").permitAll();
+                    // 前端业务页（详情/发布/编辑/帮助）刷新时同样要能拿到 index.html，数据仍由 /api/** 保护
                     auth.requestMatchers(HttpMethod.GET, "/items/**").permitAll();
                     auth.anyRequest().authenticated();
                 })

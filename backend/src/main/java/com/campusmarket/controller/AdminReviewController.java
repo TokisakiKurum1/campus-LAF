@@ -1,6 +1,8 @@
 package com.campusmarket.controller;
 
 import com.campusmarket.common.ApiResponse;
+import com.campusmarket.dto.BatchReviewRequest;
+import com.campusmarket.dto.BatchReviewResponse;
 import com.campusmarket.dto.ItemResponse;
 import com.campusmarket.dto.PageResponse;
 import com.campusmarket.dto.RejectRequest;
@@ -61,5 +63,14 @@ public class AdminReviewController {
                                               @Valid @RequestBody RejectRequest request,
                                               @AuthenticationPrincipal AuthUser principal) {
         return ApiResponse.ok(reviewService.takedown(id, principal.id(), request.reason()));
+    }
+
+    /** 批量审核：一次最多 50 条；状态不允许的条目会被跳过并回传 ID。 */
+    @PostMapping("/reviews/batch")
+    @PreAuthorize("hasAuthority('review:batch')")
+    public ApiResponse<BatchReviewResponse> batch(@Valid @RequestBody BatchReviewRequest request,
+                                                  @AuthenticationPrincipal AuthUser principal) {
+        return ApiResponse.ok(reviewService.batch(
+                request.itemIds(), request.action(), request.reason(), principal.id()));
     }
 }

@@ -140,4 +140,10 @@ public class AuthServiceImpl implements AuthService {
         }
         return UserResponse.from(user);
     }
+
+    @Override
+    public void logout(Long userId) {
+        // 无状态 JWT：服务端没有会话可清，只留一条审计日志供"谁在什么时候退出"追溯
+        log.info("[Auth] 登出：userId={}", userId);
+    }
 }

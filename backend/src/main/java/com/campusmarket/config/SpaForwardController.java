@@ -23,9 +23,9 @@ public class SpaForwardController {
 
     /**
      * 前端路由清单，与 vue-router 的 path 一一对应：
-     * /、/login、/register、/403、/my/items、/my/claims、
+     * /、/login、/register、/403、/help、/my/items、/my/claims、
      * /items/new、/items/{id}、/items/{id}/edit、
-     * /admin/reviews、/admin/users、/admin/permissions。
+     * /admin/reviews、/admin/users、/admin/permissions、/admin/dashboard。
      *
      * <p>注解参数必须是编译期常量，因此这里直接内联数组，无法抽成静态常量复用。</p>
      */
@@ -34,6 +34,7 @@ public class SpaForwardController {
             "/login",
             "/register",
             "/403",
+            "/help",
             "/my/items",
             "/my/claims",
             "/items/new",
@@ -41,7 +42,8 @@ public class SpaForwardController {
             "/items/{id}/edit",
             "/admin/reviews",
             "/admin/users",
-            "/admin/permissions"
+            "/admin/permissions",
+            "/admin/dashboard"
     })
     public String forwardToIndex() {
         return "forward:/index.html";

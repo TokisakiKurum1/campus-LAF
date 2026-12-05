@@ -30,4 +30,8 @@ public interface AppUserRepository extends JpaRepository<AppUser, Long> {
                    or u.nickname like concat('%', :keyword, '%'))
             """)
     Page<AppUser> search(@Param("keyword") String keyword, Pageable pageable);
+
+    /** 看板：按角色统计账号数。 */
+    @Query("select u.role, count(u) from AppUser u group by u.role")
+    java.util.List<Object[]> countGroupByRole();
 }

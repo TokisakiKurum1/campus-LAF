@@ -43,6 +43,12 @@ const routes = [
     meta: { title: '注册', guestOnly: true }
   },
   {
+    path: '/help',
+    name: 'help',
+    component: () => import('@/views/HelpView.vue'),
+    meta: { title: '帮助中心' }
+  },
+  {
     path: '/my/items',
     name: 'my-items',
     component: () => import('@/views/MyItemsView.vue'),
@@ -59,6 +65,12 @@ const routes = [
     name: 'admin-reviews',
     component: () => import('@/views/admin/AdminReviewView.vue'),
     meta: { title: '信息审核', requiresAuth: true, roles: ['ADMIN', 'SUPER_ADMIN'] }
+  },
+  {
+    path: '/admin/dashboard',
+    name: 'admin-dashboard',
+    component: () => import('@/views/admin/AdminDashboardView.vue'),
+    meta: { title: '统计看板', requiresAuth: true, roles: ['ADMIN', 'SUPER_ADMIN'] }
   },
   {
     path: '/admin/users',

@@ -5,6 +5,16 @@
 ## [Unreleased]
 
 ### 新增
+- 期末补齐（第 10 课）：信息生命周期 `POST /api/items/{id}/close|duplicate|renew` 与 `ItemExpiryJob`（每 30 分钟扫描 30 天未归还信息，走状态机 `EXPIRE`）
+- 多条件检索：`GET /api/items` 支持 `type`、`locationId`、`dateFrom`、`dateTo`、`sort=latest|oldest`，`ItemRepository#searchPublic` 全条件可选
+- 统计看板：`GET /api/admin/stats`（信息/认领/用户总量、状态分布、分类分布、近 7 天发布量），前端 `AdminDashboardView` 用 ECharts 画四图 + 指标卡
+- 站内消息：`V6__message.sql` 建 `message` 表；认领被接受/拒绝/取消/完成时由 `ClaimServiceImpl` 调 `MessageService.notify` 写入；`GET /api/messages`、`/unread-count`、`POST /{id}/read`、`/read-all`，前端顶栏铃铛显示未读红点
+- 帮助中心：`GET /api/help` + 前端 `/help` 页面（领取流程、地点、值班时间、FAQ，读 `help_content`）
+- 批量审核：`POST /api/admin/reviews/batch`（单次 ≤50，逐条留痕，部分失败返回 `skippedIds`）
+- 退出登录：`POST /api/auth/logout`（无状态 JWT，服务端只记日志）
+- `sql/init.sql`：MySQL 8 一键初始化（建库 + 16 张表 + 字典/权限数据 + 标记 Flyway V1–V6 已应用），替代已过期的 `db/schema.sql`、`db/data.sql`
+- `.github/workflows/ci.yml`：push/PR 时用 JDK 21 + MySQL 8 service 跑全量测试，上传 JaCoCo 报告并汇总用例数
+- 新测试 35 例：`ItemLifecycleIntegrationTest` 9、`ItemSearchFilterIntegrationTest` 6、`HelpAndLogoutIntegrationTest` 3、`AdminBatchReviewIntegrationTest` 6、`StatsIntegrationTest` 4、`MessageIntegrationTest` 7，后端合计 227 例
 - 业务页面：首页卡片流（关键词/分类筛选、分页）、信息详情（含发布者评价、发起认领）、发布/编辑表单、我的失物信息（编辑/重新提交/重新上架）、我的认领（买家/卖家双视角与全部动作）、信息审核（通过/驳回/按编号下架）、用户管理（搜索 + 改角色）、权限矩阵（只读，角色 × 权限点）
 - 页面所需接口：`GET /api/items/mine`、`GET /api/items/mine/{id}`（`item:read-own`）、`GET /api/dict/categories`、`GET /api/dict/locations`（公开）、`GET /api/admin/users`（`admin:list`）、`GET /api/admin/permissions`（`admin:list`，数据源 `RoleAuthority`）
 - 前端支撑：`api/items.js`、`api/claims.js`、`api/admin.js`、`stores/dict.js`、`components/StatusTag.vue`、`utils/format.js`
@@ -80,6 +90,10 @@
 - `SpaForwardingIntegrationTest`（5 例）：SPA 路由转发到 `index.html`、静态资源放行、`/api/**` 不被吞、CSP 与安全头仍生效；后端测试合计 175 个用例全部通过
 
 ### 决策
+- 信息生命周期三件事：关闭要求"无进行中认领"，避免把已接受的交接单悬空；复制再发布只允许终态（已关闭/已过期/已驳回）并生成新记录，保留原记录可追溯；续期只给"到期前 3 天"窗口，防止无限续期占用搜索位
+- 站内消息只做"状态变化通知"（认领接受/拒绝/取消/完成），不做聊天、不做外部推送；消息与业务解耦在 `MessageService`，后续换短信/推送只改这一层
+- 统计看板权限用 `hasAnyAuthority('review:list','admin:list')`：管理员需要看板但不应拥有人事类权限；超管额外拥有 `admin:list`
+- 初始化脚本 `sql/init.sql` 记录 Flyway V1–V6 为已应用：既让手工初始化后的库能直接启动，也避免与 Flyway 的迁移记录冲突
 - "已完成"认领单只允许管理员撤销，用户不可自行反悔
 - 接受一条认领后，其余待处理申请由系统直接置为已失效
 - 学生认证对接学校统一认证，登录即完成本校身份绑定（Q1）
@@ -134,6 +148,12 @@
 - CSP 由 `default-src 'none'` 放宽为 `default-src 'self'`：页面要加载自己的 js/css、Element Plus 会注入行内样式；`frame-ancestors 'none'`、`nosniff`、`DENY` 保持不变
 
 ### 变更
+- 删除过期的 `db/schema.sql`、`db/data.sql`（仍是第一版单表设计），数据库初始化统一由 `sql/init.sql` 与 Flyway 承担
+- `ItemRepository#searchPublic` 由 3 个参数扩为 `categoryId/type/locationId/keyword/dateFrom/dateTo`（均可空），`ItemService#listPublic` 同步改签名；`ItemServiceImpl` 注入 `ClaimRepository` 以支持"关闭前检查进行中认领"
+- `StatsController` 权限从只认 `admin:list` 改为 `review:list` 或 `admin:list`，修复管理员打开看板 403
+- `SpaForwardController` 路由清单补 `/help`、`/admin/dashboard`、`/items/new`、`/items/{id}`、`/items/{id}/edit`
+- `SecurityConfig` 放行 `GET /api/help`；`/api/items/{id}` 匿名放行收窄为正整数路径，避免把 `/api/items/mine` 一并公开
+- 前端 `App.vue` 重构导航与消息铃铛；`ItemListView` 增加类型/地点/日期区间/排序筛选；`MyItemsView` 增加封面列与关闭/复制/续期操作
 - `docs/02-状态机.md` 重命名为 `docs/03-状态机.md`，02 号让位给架构文档（按课程顺序）
 - 新增 `docs/02-架构.md`：设计说明；骨架、Flyway 迁移与种子数据已按第 8 节落地
 - `RULES.md` 补全：技术栈锁定、后端分层规则、接口约定、安全红线、命名与提交规范（原有 4 条工作方式保留）

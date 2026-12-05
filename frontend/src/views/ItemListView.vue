@@ -16,10 +16,15 @@ const loading = ref(false)
 const items = ref([])
 const total = ref(0)
 
+/** 日期区间用 el-date-picker 的绑定值，提交前拆成 dateFrom / dateTo */
+const dateRange = ref([])
+
 const query = reactive({
   keyword: '',
   categoryId: null,
   type: '',
+  locationId: null,
+  sort: 'latest',
   page: 1,
   pageSize: 12
 })
@@ -42,7 +47,11 @@ async function fetchItems() {
       pageSize: query.pageSize,
       keyword: query.keyword || undefined,
       categoryId: query.categoryId || undefined,
-      sort: 'latest'
+      type: query.type || undefined,
+      locationId: query.locationId || undefined,
+      dateFrom: dateRange.value?.[0] || undefined,
+      dateTo: dateRange.value?.[1] || undefined,
+      sort: query.sort
     })
     items.value = data?.content ?? []
     total.value = data?.totalElements ?? 0
@@ -60,6 +69,9 @@ function reset() {
   query.keyword = ''
   query.categoryId = null
   query.type = ''
+  query.locationId = null
+  query.sort = 'latest'
+  dateRange.value = []
   query.page = 1
   fetchItems()
 }
@@ -116,6 +128,15 @@ onMounted(async () => {
           @clear="search"
         />
         <el-select
+          v-model="query.type"
+          placeholder="全部类型"
+          clearable
+          class="filter__select"
+          @change="search"
+        >
+          <el-option v-for="type in ITEM_TYPES" :key="type.value" :label="type.label" :value="type.value" />
+        </el-select>
+        <el-select
           v-model="query.categoryId"
           placeholder="全部分类"
           clearable
@@ -124,6 +145,40 @@ onMounted(async () => {
         >
           <el-option v-for="item in dict.categories" :key="item.id" :label="item.name" :value="item.id" />
         </el-select>
+      </div>
+
+      <div class="filter__row">
+        <el-select
+          v-model="query.locationId"
+          placeholder="全部地点"
+          clearable
+          class="filter__select"
+          @change="search"
+        >
+          <el-option
+            v-for="item in dict.locations"
+            :key="item.id"
+            :label="item.name"
+            :value="item.id"
+          />
+        </el-select>
+
+        <el-date-picker
+          v-model="dateRange"
+          type="daterange"
+          range-separator="至"
+          start-placeholder="丢失开始日期"
+          end-placeholder="结束日期"
+          value-format="YYYY-MM-DD"
+          class="filter__date"
+          @change="search"
+        />
+
+        <el-select v-model="query.sort" class="filter__select" @change="search">
+          <el-option label="最新发布" value="latest" />
+          <el-option label="最早发布" value="oldest" />
+        </el-select>
+
         <el-button type="primary" @click="search">搜索</el-button>
         <el-button @click="reset">重置</el-button>
       </div>
@@ -271,6 +326,12 @@ onMounted(async () => {
   color: var(--el-text-color-secondary);
 }
 
+.filter :deep(.el-card__body) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
 .filter__row {
   display: flex;
   gap: 12px;
@@ -282,7 +343,11 @@ onMounted(async () => {
 }
 
 .filter__select {
-  width: 180px;
+  width: 150px;
+}
+
+.filter__date {
+  width: 300px;
 }
 
 .grid {

@@ -7,6 +7,7 @@ import com.campusmarket.dto.ItemUpdateRequest;
 import com.campusmarket.entity.Item;
 import com.campusmarket.repository.AttachmentRepository;
 import com.campusmarket.repository.CategoryRepository;
+import com.campusmarket.repository.ClaimRepository;
 import com.campusmarket.repository.ItemRepository;
 import com.campusmarket.repository.LocationRepository;
 import com.campusmarket.service.impl.ItemServiceImpl;
@@ -40,13 +41,15 @@ class ItemServiceImplTest {
     @Mock
     private LocationRepository locationRepository;
     @Mock
+    private ClaimRepository claimRepository;
+    @Mock
     private AttachmentRepository attachmentRepository;
 
     private ItemServiceImpl itemService;
 
     @BeforeEach
     void setUp() {
-        itemService = new ItemServiceImpl(itemRepository, categoryRepository, locationRepository, attachmentRepository);
+        itemService = new ItemServiceImpl(itemRepository, categoryRepository, locationRepository, attachmentRepository, claimRepository);
     }
 
     private Item existingItem(long publisherId, String status) {

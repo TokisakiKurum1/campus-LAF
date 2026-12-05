@@ -18,6 +18,15 @@ export const resubmitItem = (id) => request.post(`/items/${id}/resubmit`)
 
 export const relistItem = (id) => request.post(`/items/${id}/relist`)
 
+/* 主动关闭：有进行中的认领时后端返回 40901，页面需提示先处理 */
+export const closeItem = (id, reason) => request.post(`/items/${id}/close`, { reason })
+
+/* 复制再发布：从已关闭/已过期/已驳回的记录复制出一条新的待审核信息 */
+export const duplicateItem = (id) => request.post(`/items/${id}/duplicate`)
+
+/* 续期：仅到期前 3 天内可续，成功后到期时间顺延 30 天 */
+export const renewItem = (id) => request.post(`/items/${id}/renew`)
+
 /* 我的发布：所有状态都能看到，联系方式不脱敏 */
 export const listMyItems = (params) => request.get('/items/mine', { params })
 

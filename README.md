@@ -52,10 +52,22 @@ mvn spring-boot:run  # 启动服务，监听 8080
 ```
 
 - 默认 profile 是 `local`：不连接数据库，健康检查可直接跑通。
-- 需要连 MySQL 时，先把 `.env.example` 里的 `DB_*`、`JWT_SECRET` 配成环境变量，再以 `mvn spring-boot:run -Dspring-boot.run.profiles=dev` 启动。启动前先建库：`CREATE DATABASE campus_laf DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;`
-- `dev` 下表结构完全由 Flyway 管理：`V1__init.sql` 建 12 张业务表（含 CHECK 约束、索引与生成列唯一索引），`V2__seed_dict.sql` 导入分类 / 地点 / 帮助页初始数据，`V3__permission.sql` 建 `permission` / `role_permission` 两张权限配置表；`spring.jpa.hibernate.ddl-auto=validate` 只校验、不改表。
-- 验证迁移结果：`SHOW TABLES;` 应看到 12 张业务表加 `flyway_schema_history`，并且 `SELECT * FROM flyway_schema_history` 里 `v1`、`v2` 两条 `success = 1`。
-- `mvn test` 中的 `PermissionIntegrationTest` 会激活 `test` profile 连**测试库** `campus_laf_test`（Flyway 首次运行自动建表并迁移到最新版本，当前为 v5），运行前先建库：`CREATE DATABASE campus_laf_test DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;`；该测试用 `@Transactional` 自动回滚，不会污染测试库。
+- 需要连 MySQL 时，先把 `.env.example` 里的 `DB_*`、`JWT_SECRET` 配成环境变量，再以 `mvn spring-boot:run -Dspring-boot.run.profiles=dev` 启动。
+
+初始化数据库有两种方式，任选其一：
+
+```powershell
+# 方式一（推荐）：用初始化脚本一次建库 + 建表 + 导入字典与权限，并标记 Flyway V1~V6 已应用
+mysql -uroot -p < sql/init.sql
+
+# 方式二：空库启动，让 Flyway 自动迁移（dev profile）
+mysql -uroot -p -e "CREATE DATABASE campus_laf DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
+```
+
+- `sql/init.sql` 是完整初始化脚本：建库（`utf8mb4_0900_ai_ci`）、16 张表（15 张业务表 + `flyway_schema_history`）、字典与权限数据（分类 10 / 地点 8 / 帮助 4 / 权限点 37 / 角色授权 64），并用 `flyway_schema_history` 记录 V1–V6 已应用，应用启动时不会重复迁移。**它不含演示用户与业务数据**，这些由 `dev` 启动时的 `DataSeeder` 生成。
+- `dev` 下表结构完全由 Flyway 管理：`V1__init.sql` 建基础业务表（含 CHECK 约束、索引与生成列唯一索引），`V2__seed_dict.sql` 导入分类 / 地点 / 帮助页，`V3__permission.sql` 建 `permission` / `role_permission`，`V4__claim_review.sql` 建评价表，`V5__audit_action_role_update.sql` 扩充审计动作白名单，`V6__message.sql` 建站内消息表；`spring.jpa.hibernate.ddl-auto=validate` 只校验、不改表。
+- 验证迁移结果：`SHOW TABLES;` 应看到 17 张表（15 张业务表 + `flyway_schema_history`），`SELECT version, success FROM flyway_schema_history;` 六条记录均 `success = 1`。
+- 集成测试会激活 `test` profile 连**测试库** `campus_laf_test`（Flyway 首次运行自动建表并迁移到最新版本，当前为 v6），运行前先建库：`CREATE DATABASE campus_laf_test DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;`；测试用 `@Transactional` 自动回滚，不会污染测试库。
 - `dev` 启动时还会执行 `config/DataSeeder.java` 写开发种子数据（仅 `dev` profile，`prod` 不会触发；入口先判断账号是否已存在，重复启动只打印「已初始化，跳过」）：
   - 分类补齐到 10 个（V2 已带 7 个，种子补 `SPORTS`、`UMBRELLA`、`JEWELRY`）
   - 账号 22 个：20 名学生 `2024001`–`2024020`、管理员 `admin01`、超级管理员 `root01`，密码统一 `Test@1234`（BCrypt 存储）
@@ -80,23 +92,25 @@ npm run dev      # 启动 Vite，监听 5173
 
 | 路由 | 说明 | 权限 |
 |---|---|---|
-| `/` | 首页：公开信息卡片流、关键词/分类筛选、分页、发布入口 | 公开 |
-| `/items/:id` | 信息详情：完整字段、发布者收到的评价、发起认领 | 公开（认领需登录） |
-| `/items/new`、`/items/:id/edit` | 发布 / 编辑失物信息，提交后进入待审核 | 学生 |
+| `/` | 首页：公开信息卡片流（缩略图 + 状态 + 类型角标）、关键词/类型/分类/地点/日期区间筛选、最新/最早排序、分页、发布入口 | 公开 |
+| `/items/:id` | 信息详情：大图相册（缩略图切换）、完整字段、发布者收到的评价、发起认领 | 公开（认领需登录） |
+| `/items/new`、`/items/:id/edit` | 发布 / 编辑失物信息，支持最多 9 张图片（前端预检 2MB / jpg-png-webp、可设封面），提交后进入待审核 | 学生 |
 | `/login` | 学号 + 密码登录，成功后写入 token | 游客 |
 | `/register` | 注册（学号 7–12 位数字、昵称 2–20 字、密码含字母与数字），成功后自动登录 | 游客 |
-| `/my/items` | 我的失物信息：列表 + 状态 + 编辑 / 重新提交 / 重新上架 | 学生 |
+| `/my/items` | 我的失物信息：封面缩略图、状态、编辑 / 重新提交 / 重新上架 / 关闭 / 复制再发布 / 续期 | 学生 |
 | `/my/claims` | 我的认领：买家/卖家双视角、接受/拒绝/撤回/取消/确认/评价 | 学生 |
-| `/admin/reviews` | 信息审核：待审队列、通过、驳回（原因必填）、按编号违规下架 | 管理员 / 超管 |
+| `/help` | 帮助中心：领取流程、地点说明、值班时间、常见问题（读 `help_content`） | 公开 |
+| `/admin/reviews` | 信息审核：待审队列、单条/批量通过、驳回（原因必填）、按编号违规下架 | 管理员 / 超管 |
+| `/admin/dashboard` | 统计看板：ECharts 四图（信息状态饼、分类柱状、近 7 天折线、角色环形）+ 指标卡 | 管理员 / 超管 |
 | `/admin/users` | 用户管理：学号/昵称搜索、角色调整（不能改自己） | 超管 |
 | `/admin/permissions` | 权限配置：只读权限矩阵（角色 × 权限点） | 超管 |
 | `/403` | 角色不匹配时的落地页 | 公开 |
 
 - Token 存在 Pinia（`stores/auth.js`）与 `localStorage['laf.token']`；axios 请求拦截器自动附加 `Authorization: Bearer <token>`。
 - 路由守卫按 `meta.requiresAuth` / `meta.roles` 判断，未登录跳 `/login?redirect=原地址`，角色不符跳 `/403`；刷新页面时用 `GET /api/auth/me` 恢复用户与权限点。
-- 顶部菜单按角色渲染：学生「我的失物信息」「我的认领」，管理员「信息审核」，超级管理员额外「用户管理」「权限配置」；学生额外显示右上角「+ 发布」。
+- 顶部菜单按角色渲染：所有登录用户可见「帮助」；学生「我的失物信息」「我的认领」+ 右上角「+ 发布」；管理员「信息审核」「统计看板」；超级管理员额外「用户管理」「权限配置」。右上角消息铃铛每 60 秒刷新未读数，点击可标记已读。
 - 响应拦截器遇到 HTTP 401 或业务码 `40101 / 40102 / 40103` 会清登录态并跳回登录页（`src/utils/authEvents.js` 解耦，避免 store ↔ request 循环依赖）。
-- 业务页所需的字典（分类、地点）、我的发布、用户列表、权限矩阵接口见 [docs/05-接口清单.md](docs/05-接口清单.md)。
+- 业务页所需的字典（分类、地点）、我的发布、用户列表、权限矩阵、统计、消息、帮助接口见 [docs/05-接口清单.md](docs/05-接口清单.md)。
 - 可直接用种子账号登录：学生 `2024001`、管理员 `admin01`、超级管理员 `root01`，密码均为 `Test@1234`。
 
 ### 生产部署（单端口）
@@ -143,24 +157,45 @@ docker compose logs -f app       # 看 Flyway 迁移与启动日志
 
 - 构建阶段：`node:20-slim` 构建 Vue → `maven:3.9-eclipse-temurin-21` 把 `dist` 复制进 `static/` 打包 JAR → `eclipse-temurin:21-jre` 非 root 运行。
 - MySQL：`utf8mb4`、`utf8mb4_0900_ai_ci`、`Asia/Shanghai`，数据卷 `mysql-data` 持久化，宿主端口映射到 **3307**（避开本机已装的 3306）。
-- 应用：`depends_on` 等 MySQL 健康后启动，Flyway 自动执行 `V1`–`V5` 迁移；`dev` profile 会跑一次 `DataSeeder`（空库时写入演示数据）。演示编排显式传 `--app.security.login-lock.debug-reset=false`，不暴露 `/api/dev` 调试入口。
+- 应用：`depends_on` 等 MySQL 健康后启动，Flyway 自动执行 `V1`–`V6` 迁移；`dev` profile 会跑一次 `DataSeeder`（空库时写入演示数据）。演示编排显式传 `--app.security.login-lock.debug-reset=false`，不暴露 `/api/dev` 调试入口。
 - 图片目录挂数据卷 `uploads`；`docker compose down` 保留数据，`down -v` 才会清空。
 - 8080 被本机 `mvn spring-boot:run` 占用时先停掉本地进程。
+
+## 技术栈
+
+| 层 | 选型 | 说明 |
+|---|---|---|
+| 后端 | Java 21 + Spring Boot 4.1.3 + Spring Data JPA + Spring Security + Flyway + MySQL 8.0 | 课程要求 Spring Boot 4.x；**4.1.11 在 Maven Central 尚未发布**（4.1.x 当前最高 4.1.3），故按架构文档「取最近可用版本」条款落地 4.1.3，属于 4.x 主线 |
+| 前端 | Vue 3 + Vite + Element Plus + Pinia + Vue Router + Axios + ECharts | 前后端分离，开发期 Vite 代理，生产期由 Spring Boot 单端口托管 |
+| 构建 | Maven 3.9（后端）、npm 10（前端） | 版本以实际运行为准，见 `mvn -v` / `npm -v` |
+
+## 测试与质量
+
+| 项目 | 现状 |
+|---|---|
+| 后端自动化测试 | 227 例（单元 + 真库集成 + 无库集成 + 静态守护），`mvn -B -ntp test` 全绿 |
+| Service 层行覆盖率 | 92.8%（515/555，JaCoCo 0.8.13；报告在 `backend/target/site/jacoco/`） |
+| 安全基线 | JWT 无状态鉴权 + `@PreAuthorize` + Service 归属校验；登录限流（5 次 / 10 分钟）；请求体 100KB 上限；图片魔数 + 2MB + UUID 重命名；安全响应头与 requestId 日志 |
+| 接口测试规范 | [skills/api-testing/SKILL.md](skills/api-testing/SKILL.md)，每个接口至少正常/参数/未登录/无权限四类用例 |
+| 代码审查规范 | [skills/code-review/SKILL.md](skills/code-review/SKILL.md)，8 维度、P0–P3 严重度 |
+
+持续集成：`.github/workflows/ci.yml` 在每次 push / PR 时用 JDK 21 + Maven 启动 MySQL 8 service，执行 `mvn -B -ntp test`。
 
 ## 目录结构
 
 ```
 campus-LAF/
-├── docs/         # 设计文档与全景图
-├── skills/       # 可复用的技能说明
+├── docs/         # 设计文档、权限矩阵、接口清单、测试报告
+├── skills/       # 可复用的技能说明（api-testing、code-review）
 ├── prompts/      # 提示词与模板
-├── frontend/     # 前端工程
-├── backend/      # 后端工程
-├── db/           # 数据库脚本
+├── frontend/     # 前端工程（Vue 3 + Vite）
+├── backend/      # 后端工程（Spring Boot 4）
+├── sql/          # 数据库初始化脚本（init.sql）
+├── Dockerfile / docker-compose.yml
 ├── README.md
 ├── RULES.md
 ├── prompt-log.md
 └── CHANGELOG.md
 ```
 
-> 说明：后端骨架（Spring Boot 4.1.3 + Java 21）与前端骨架（Vue 3 + Vite + Element Plus）均可启动；数据库已由 Flyway 接管，12 张 P0 业务表、2 张权限配置表、评价表与基础字典可在 `dev` profile 下自动迁移，`dev` 启动时另有 `DataSeeder` 写入 22 个测试账号、50 条失物信息、25 条认领单，以及 37 个权限点与 64 条角色授权；业务接口与业务页面仍在逐步补齐。
+> 说明：系统已完整实现「发布 → 审核 → 浏览 → 认领 → 交接 → 评价」闭环，包含 15 张业务表、37 个权限点与 64 条角色授权、图片上传与相册、站内消息、过期任务、统计看板与 227 例自动化测试；数据库结构由 Flyway V1–V6 管理，也可用 `sql/init.sql` 一次性初始化。
