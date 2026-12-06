@@ -26,14 +26,76 @@
 | [docs/04-权限.md](docs/04-权限.md) | 权限点清单、角色权限矩阵、数据权限规则、接口与权限点对照，以及"管理员不参与交易"的业务红线 |
 | [docs/05-接口清单.md](docs/05-接口清单.md) | P0 功能的 RESTful 接口契约：路径、方法、权限与状态变更对照 |
 | [docs/06-测试报告.md](docs/06-测试报告.md) | 测试范围、各模块用例与通过情况、service 层覆盖率、问题修复记录与遗留风险（数字取自真实运行） |
-| [docs/07-数据模型.md](docs/07-数据模型.md) | P0 的 12 张表结构、表关系、枚举对照、索引与"唯一已确认认领单"的数据库兜底方案 |
+| [docs/07-数据模型.md](docs/07-数据模型.md) | 17 张业务表结构（12 张 P0 主链路 + 权限/评价/消息/AI 附加表）、表关系、枚举对照、索引与"唯一已确认认领单"的数据库兜底方案 |
+| [docs/09-目录说明.md](docs/09-目录说明.md) | **新同学必读**：前后端逐目录职责、关键入口文件、"改东西从哪进"的三条路径 |
 | [skills/api-testing/SKILL.md](skills/api-testing/SKILL.md) | 接口自动测试规范：用例矩阵、两档测试、测试库隔离与交付模板 |
 | [skills/code-review/SKILL.md](skills/code-review/SKILL.md) | 代码审查规范：8 个审查维度、P0–P3 严重度、问题表与验证要求 |
 | [RULES.md](RULES.md) | 协作与工作方式约定，动手前先读 |
 | [prompt-log.md](prompt-log.md) | 需求与提示词记录，便于回溯决策 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更记录 |
 
-## 本地运行
+## 15 分钟跑起来（新同学从这里开始）
+
+第一次接手只做三件事：**起环境 → 打开 8080 → 用种子账号登录**。两条路径挑一条，不要混着来。
+
+### 路径 A：有 Docker（最省事，3 条命令）
+
+```powershell
+Copy-Item .env.example .env      # 复制后编辑两处：DB_PASSWORD、JWT_SECRET
+docker compose up -d --build     # 首次构建约 3–5 分钟
+docker compose ps                # 等两个容器都变 healthy
+```
+
+打开 <http://localhost:8080/>，用 `2024001 / Test@1234` 登录即可；管理员 `admin01`、超管 `root01` 同密码。
+容器会自动跑 Flyway V1–V7 并写入种子数据（`dev` profile），MySQL 映射在宿主 **3307**，不会占用你本机的 3306。
+
+### 路径 B：本机原生跑（需要 JDK 21、Maven 3.9、MySQL 8、Node 22）
+
+```powershell
+# 1) 建库（只需一次；已有 campus_laf 可跳过）
+mysql -uroot -p -e "CREATE DATABASE campus_laf DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
+
+# 2) 把 .env 逐行注入当前进程环境（Spring Boot 不会自动读 .env，这一步不能省）
+Get-Content .env | Where-Object { $_ -match '^\s*[^#].*=' } | ForEach-Object {
+  $k, $v = $_ -split '=', 2
+  [Environment]::SetEnvironmentVariable($k.Trim(), $v.Trim(), 'Process')
+}
+
+# 3) 启动后端（.env 里自带 SPRING_PROFILES_ACTIVE=dev，会执行 Flyway 迁移 + 种子数据）
+cd backend
+mvn spring-boot:run
+```
+
+> 注入前确认 `.env` 的 `DB_USERNAME` / `DB_PASSWORD` 与你本机 MySQL 一致（`.env.example` 里的 `change-me` 只是占位）；`SPRING_PROFILES_ACTIVE=dev` 决定第 3 步是否连库，缺了它会退回 `local`（不连库、页面无数据）。
+
+前端可二选一：直接用后端托管（生产式单端口，需先 `cd frontend; npm run build` 并把 `dist` 复制到 `backend/src/main/resources/static/`），或开发模式 `cd frontend; npm run dev`（5173，`/api` 代理到 8080）。
+
+### 跑起来后的自检清单
+
+| 检查 | 期望 |
+|---|---|
+| <http://localhost:8080/api/health> | `{"code":0,"message":"ok","data":{"status":"up",...}}` |
+| 用 `2024001 / Test@1234` 登录 | 进入首页，右上角出现「+ 发布」 |
+| 用 `admin01` 登录 | 多出「信息审核」「统计看板」菜单 |
+| 用 `root01` 登录 | 再多出「用户管理」「操作日志」「权限配置」 |
+
+### 常见卡点
+
+| 现象 | 原因与处理 |
+|---|---|
+| 启动报 `Could not resolve placeholder 'DB_PASSWORD'` | 没做第 2 步的 `.env` 注入；重开终端后需重新注入 |
+| `Port 8080 was already in use` | 上一个后端或 Docker 容器还占着：`docker compose stop` 或结束该进程 |
+| 页面能开但接口全红 | 后端没起（只开了 Vite）；先确认 8080 有服务 |
+| `Could not connect to MySQL` | 本机 MySQL 不是 Windows 服务，重启后需手动 `mysqld --defaults-file=D:\dev-tools\mysql\my.ini` |
+| 前端构建提示 `EBADENGINE` | 本机 Node 低于 22 的告警，不影响构建；升级到 Node 22 即可消除 |
+
+### AI 功能（可选）
+
+在 `.env` 里加 `DEEPSEEK_API_KEY=sk-...` 后重启后端即可启用「智能分类 / 审核预检 / 失物撮合 / 看板简报」。**不配也能正常跑**：四个能力统一降级为 `available=false`，发布与审核不受影响。
+
+更细的逐目录说明见 [docs/09-目录说明.md](docs/09-目录说明.md)。
+
+## 本地运行（分步说明）
 
 ### 后端
 
@@ -57,7 +119,7 @@ mvn spring-boot:run  # 启动服务，监听 8080
 初始化数据库有两种方式，任选其一：
 
 ```powershell
-# 方式一（推荐）：用初始化脚本一次建库 + 建表 + 导入字典与权限，并标记 Flyway V1~V6 已应用
+# 方式一（推荐）：用初始化脚本一次建库 + 建表 + 导入字典与权限，并标记 Flyway V1~V7 已应用
 mysql -uroot -p < sql/init.sql
 
 # 方式二：空库启动，让 Flyway 自动迁移（dev profile）
@@ -65,9 +127,9 @@ mysql -uroot -p -e "CREATE DATABASE campus_laf DEFAULT CHARACTER SET utf8mb4 COL
 ```
 
 - `sql/init.sql` 是完整初始化脚本：建库（`utf8mb4_0900_ai_ci`）、18 张表（17 张业务表 + `flyway_schema_history`）、字典与权限数据（分类 10 / 地点 8 / 帮助 4 / 权限点 37 / 角色授权 64），并用 `flyway_schema_history` 记录 V1–V7 已应用，应用启动时不会重复迁移。**它不含演示用户与业务数据**，这些由 `dev` 启动时的 `DataSeeder` 生成。
-- `dev` 下表结构完全由 Flyway 管理：`V1__init.sql` 建基础业务表（含 CHECK 约束、索引与生成列唯一索引），`V2__seed_dict.sql` 导入分类 / 地点 / 帮助页，`V3__permission.sql` 建 `permission` / `role_permission`，`V4__claim_review.sql` 建评价表，`V5__audit_action_role_update.sql` 扩充审计动作白名单，`V6__message.sql` 建站内消息表；`spring.jpa.hibernate.ddl-auto=validate` 只校验、不改表。
+- `dev` 下表结构完全由 Flyway 管理：`V1__init.sql` 建基础业务表（含 CHECK 约束、索引与生成列唯一索引），`V2__seed_dict.sql` 导入分类 / 地点 / 帮助页，`V3__permission.sql` 建 `permission` / `role_permission`，`V4__claim_review.sql` 建评价表，`V5__audit_action_role_update.sql` 扩充审计动作白名单，`V6__message.sql` 建站内消息表，`V7__ai_match.sql` 建 AI 撮合结果表；`spring.jpa.hibernate.ddl-auto=validate` 只校验、不改表。
 - 验证迁移结果：`SHOW TABLES;` 应看到 18 张表（17 张业务表 + `flyway_schema_history`），`SELECT version, success FROM flyway_schema_history;` 七条记录均 `success = 1`。
-- 集成测试会激活 `test` profile 连**测试库** `campus_laf_test`（Flyway 首次运行自动建表并迁移到最新版本，当前为 v6），运行前先建库：`CREATE DATABASE campus_laf_test DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;`；测试用 `@Transactional` 自动回滚，不会污染测试库。
+- 集成测试会激活 `test` profile 连**测试库** `campus_laf_test`（Flyway 首次运行自动建表并迁移到最新版本，当前为 v7），运行前先建库：`CREATE DATABASE campus_laf_test DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;`；测试用 `@Transactional` 自动回滚，不会污染测试库。
 - `dev` 启动时还会执行 `config/DataSeeder.java` 写开发种子数据（仅 `dev` profile，`prod` 不会触发；入口先判断账号是否已存在，重复启动只打印「已初始化，跳过」）：
   - 分类补齐到 10 个（V2 已带 7 个，种子补 `SPORTS`、`UMBRELLA`、`JEWELRY`）
   - 账号 22 个：20 名学生 `2024001`–`2024020`、管理员 `admin01`、超级管理员 `root01`，密码统一 `Test@1234`（BCrypt 存储）
@@ -208,7 +270,7 @@ docker compose logs -f app       # 看 Flyway 迁移与启动日志
 | 项目 | 现状 |
 |---|---|
 | 后端自动化测试 | 263 例（单元 + 真库集成 + 无库集成 + 静态守护），`mvn -B -ntp test` 全绿 |
-| Service 层行覆盖率 | 92.8%（515/555，JaCoCo 0.8.13；报告在 `backend/target/site/jacoco/`） |
+| Service 层行覆盖率 | 80.3%（1018/1267，JaCoCo 0.8.13；报告在 `backend/target/site/jacoco/`）。分母含 AI 四个服务，测试环境固定关闭模型调用，因此只覆盖其降级分支；扣除 AI 后其余业务类均在 90%–100% |
 | 安全基线 | JWT 无状态鉴权 + `@PreAuthorize` + Service 归属校验；登录限流（5 次 / 10 分钟）；请求体 100KB 上限；图片魔数 + 2MB + UUID 重命名；安全响应头与 requestId 日志 |
 | 接口测试规范 | [skills/api-testing/SKILL.md](skills/api-testing/SKILL.md)，每个接口至少正常/参数/未登录/无权限四类用例 |
 | 代码审查规范 | [skills/code-review/SKILL.md](skills/code-review/SKILL.md)，8 维度、P0–P3 严重度 |
@@ -219,17 +281,18 @@ docker compose logs -f app       # 看 Flyway 迁移与启动日志
 
 ```
 campus-LAF/
-├── docs/         # 设计文档、权限矩阵、接口清单、测试报告
+├── docs/         # 设计文档、权限矩阵、接口清单、数据模型、测试报告
 ├── skills/       # 可复用的技能说明（api-testing、code-review）
 ├── prompts/      # 提示词与模板
 ├── frontend/     # 前端工程（Vue 3 + Vite）
 ├── backend/      # 后端工程（Spring Boot 4）
 ├── sql/          # 数据库初始化脚本（init.sql）
+├── scripts/      # 数据库备份脚本（backup.ps1 / backup.sh）
+├── .github/      # CI（JDK 21 + MySQL 8 service 跑全量测试）
 ├── Dockerfile / docker-compose.yml
-├── README.md
-├── RULES.md
-├── prompt-log.md
-└── CHANGELOG.md
+├── README.md / RULES.md / CHANGELOG.md / prompt-log.md
 ```
+
+> 每个目录、每个包具体放什么，以及「加接口 / 加页面 / 改表」该从哪个文件进，见 [docs/09-目录说明.md](docs/09-目录说明.md)。
 
 > 说明：系统已完整实现「发布 → 审核 → 浏览 → 认领 → 交接 → 评价」闭环，包含 17 张业务表（含 `ai_match`）、37 个权限点与 64 条角色授权、图片上传与相册、站内消息、过期任务、统计看板、DeepSeek AI 助手（分类建议 / 审核预检 / 自动撮合 / 看板简报）与 263 例自动化测试；数据库结构由 Flyway V1–V7 管理，也可用 `sql/init.sql` 一次性初始化。
