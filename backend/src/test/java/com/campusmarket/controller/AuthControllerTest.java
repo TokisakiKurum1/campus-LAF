@@ -1,6 +1,7 @@
 package com.campusmarket.controller;
 
 import com.campusmarket.entity.AppUser;
+import com.campusmarket.repository.AiMatchRepository;
 import com.campusmarket.repository.AppUserRepository;
 import com.campusmarket.repository.AttachmentRepository;
 import com.campusmarket.repository.AuditLogRepository;
@@ -67,6 +68,9 @@ class AuthControllerTest {
     private ClaimReviewRepository claimReviewRepository;
     @MockitoBean
     private AuditLogRepository auditLogRepository;
+
+    @MockitoBean
+    private AiMatchRepository aiMatchRepository;
 
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
 

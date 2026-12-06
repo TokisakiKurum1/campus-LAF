@@ -2,6 +2,7 @@ package com.campusmarket.controller;
 
 import com.campusmarket.entity.AppUser;
 import com.campusmarket.entity.Item;
+import com.campusmarket.repository.AiMatchRepository;
 import com.campusmarket.repository.AppUserRepository;
 import com.campusmarket.repository.AttachmentRepository;
 import com.campusmarket.repository.AuditLogRepository;
@@ -73,6 +74,9 @@ class ItemAuthorizationTest {
     private ClaimReviewRepository claimReviewRepository;
     @MockitoBean
     private AuditLogRepository auditLogRepository;
+
+    @MockitoBean
+    private AiMatchRepository aiMatchRepository;
 
     private AppUser user(long id, String studentNo, String role) {
         AppUser user = new AppUser();

@@ -64,9 +64,9 @@ mysql -uroot -p < sql/init.sql
 mysql -uroot -p -e "CREATE DATABASE campus_laf DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;"
 ```
 
-- `sql/init.sql` 是完整初始化脚本：建库（`utf8mb4_0900_ai_ci`）、16 张表（15 张业务表 + `flyway_schema_history`）、字典与权限数据（分类 10 / 地点 8 / 帮助 4 / 权限点 37 / 角色授权 64），并用 `flyway_schema_history` 记录 V1–V6 已应用，应用启动时不会重复迁移。**它不含演示用户与业务数据**，这些由 `dev` 启动时的 `DataSeeder` 生成。
+- `sql/init.sql` 是完整初始化脚本：建库（`utf8mb4_0900_ai_ci`）、18 张表（17 张业务表 + `flyway_schema_history`）、字典与权限数据（分类 10 / 地点 8 / 帮助 4 / 权限点 37 / 角色授权 64），并用 `flyway_schema_history` 记录 V1–V7 已应用，应用启动时不会重复迁移。**它不含演示用户与业务数据**，这些由 `dev` 启动时的 `DataSeeder` 生成。
 - `dev` 下表结构完全由 Flyway 管理：`V1__init.sql` 建基础业务表（含 CHECK 约束、索引与生成列唯一索引），`V2__seed_dict.sql` 导入分类 / 地点 / 帮助页，`V3__permission.sql` 建 `permission` / `role_permission`，`V4__claim_review.sql` 建评价表，`V5__audit_action_role_update.sql` 扩充审计动作白名单，`V6__message.sql` 建站内消息表；`spring.jpa.hibernate.ddl-auto=validate` 只校验、不改表。
-- 验证迁移结果：`SHOW TABLES;` 应看到 17 张表（15 张业务表 + `flyway_schema_history`），`SELECT version, success FROM flyway_schema_history;` 六条记录均 `success = 1`。
+- 验证迁移结果：`SHOW TABLES;` 应看到 18 张表（17 张业务表 + `flyway_schema_history`），`SELECT version, success FROM flyway_schema_history;` 七条记录均 `success = 1`。
 - 集成测试会激活 `test` profile 连**测试库** `campus_laf_test`（Flyway 首次运行自动建表并迁移到最新版本，当前为 v6），运行前先建库：`CREATE DATABASE campus_laf_test DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;`；测试用 `@Transactional` 自动回滚，不会污染测试库。
 - `dev` 启动时还会执行 `config/DataSeeder.java` 写开发种子数据（仅 `dev` profile，`prod` 不会触发；入口先判断账号是否已存在，重复启动只打印「已初始化，跳过」）：
   - 分类补齐到 10 个（V2 已带 7 个，种子补 `SPORTS`、`UMBRELLA`、`JEWELRY`）
@@ -143,6 +143,23 @@ java -jar target/campus-laf-backend-1.0.0-SNAPSHOT.jar
 | `JWT_SECRET` | 无默认 | 至少 32 字节的随机串，缺失或过短启动/首次签发即报错 |
 | `JWT_EXPIRES_MINUTES` | `120` | 令牌有效期（分钟） |
 | `UPLOAD_DIR` | `uploads` | 图片落盘目录（相对启动目录或绝对路径） |
+| `AI_ENABLED` | `true` | 是否启用 AI 助手；设为 `false` 可完全关闭 |
+| `DEEPSEEK_API_KEY` | 无默认 | DeepSeek 密钥；**留空即自动降级**，分类建议/审核预检/看板简报退回规则判断，撮合不执行 |
+| `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | 模型网关地址，换代理或私有化部署时改这里 |
+| `DEEPSEEK_MODEL` | `deepseek-chat` | 模型名，可在 `.env` 里改成 `deepseek-reasoner` |
+
+### AI 助手（DeepSeek，可选）
+
+四项能力都只由后端调用模型，前端不接触密钥；任何一次调用失败都会被 `AiClient` 吞掉并降级，不影响主流程：
+
+| 能力 | 入口 | 未配置密钥时 |
+|---|---|---|
+| 发布时推荐分类与地点 | 发布页「AI 帮我分类」 | 按钮提示「AI 未启用」，仍可手动选 |
+| 审核预检 | 审核页「AI 预检」 | 只给规则命中（手机号、疑似学号、敏感词、字数过短） |
+| 失物 ↔ 招领撮合 | 审核通过后异步执行，详情页「可能相关」 | 不执行，详情页不显示该区块 |
+| 看板简报 | 统计看板顶部卡片 | 退回 SQL 聚合生成的规则摘要 |
+
+想真正联调：把 `DEEPSEEK_API_KEY=sk-...` 写进根目录 `.env`（或设成进程环境变量）后重启后端即可；测试环境固定 `app.ai.enabled=false`，不会访问真实模型。
 
 ### Docker 一键启动（MySQL + 应用）
 
@@ -173,7 +190,7 @@ docker compose logs -f app       # 看 Flyway 迁移与启动日志
 
 | 项目 | 现状 |
 |---|---|
-| 后端自动化测试 | 227 例（单元 + 真库集成 + 无库集成 + 静态守护），`mvn -B -ntp test` 全绿 |
+| 后端自动化测试 | 246 例（单元 + 真库集成 + 无库集成 + 静态守护），`mvn -B -ntp test` 全绿 |
 | Service 层行覆盖率 | 92.8%（515/555，JaCoCo 0.8.13；报告在 `backend/target/site/jacoco/`） |
 | 安全基线 | JWT 无状态鉴权 + `@PreAuthorize` + Service 归属校验；登录限流（5 次 / 10 分钟）；请求体 100KB 上限；图片魔数 + 2MB + UUID 重命名；安全响应头与 requestId 日志 |
 | 接口测试规范 | [skills/api-testing/SKILL.md](skills/api-testing/SKILL.md)，每个接口至少正常/参数/未登录/无权限四类用例 |
@@ -198,4 +215,4 @@ campus-LAF/
 └── CHANGELOG.md
 ```
 
-> 说明：系统已完整实现「发布 → 审核 → 浏览 → 认领 → 交接 → 评价」闭环，包含 15 张业务表、37 个权限点与 64 条角色授权、图片上传与相册、站内消息、过期任务、统计看板与 227 例自动化测试；数据库结构由 Flyway V1–V6 管理，也可用 `sql/init.sql` 一次性初始化。
+> 说明：系统已完整实现「发布 → 审核 → 浏览 → 认领 → 交接 → 评价」闭环，包含 17 张业务表（含 `ai_match`）、37 个权限点与 64 条角色授权、图片上传与相册、站内消息、过期任务、统计看板、DeepSeek AI 助手（分类建议 / 审核预检 / 自动撮合 / 看板简报）与 246 例自动化测试；数据库结构由 Flyway V1–V7 管理，也可用 `sql/init.sql` 一次性初始化。

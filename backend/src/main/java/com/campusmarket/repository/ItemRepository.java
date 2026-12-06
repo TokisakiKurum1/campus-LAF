@@ -64,8 +64,7 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
                             @Param("dateTo") LocalDateTime dateTo,
                             Pageable pageable);
 
-    /** 待审队列：只查待审核，支持按类型与关键词筛选。 */
-    @Query("""
+    /** 待审队列：只查待审核，支持按类型与关键词筛选。 */    @Query("""
             select i from Item i
             where i.status = 'PENDING_REVIEW'
               and (:type is null or i.type = :type)
@@ -97,4 +96,26 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
             order by function('date', i.createdAt)
             """)
     List<Object[]> countDailySince(@Param("from") LocalDateTime from);
+
+    /**
+     * AI 撮合候选：相反类型（寻物 ↔ 招领）、仍公开、同分类或同地点、近 N 天。
+     *
+     * <p>召回刻意收窄——候选越少，模型判断越稳，token 也越省；
+     * 真正的相似度由模型打分，这里只负责"把可能沾边的捞出来"。</p>
+     */
+    @Query("""
+            select i from Item i
+            where i.id <> :excludeId
+              and i.type <> :type
+              and i.status in ('PUBLISHED', 'CLAIMING')
+              and i.createdAt >= :since
+              and (i.categoryId = :categoryId or i.locationId = :locationId)
+            order by i.createdAt desc
+            """)
+    List<Item> findMatchCandidates(@Param("excludeId") Long excludeId,
+                                   @Param("type") String type,
+                                   @Param("categoryId") Long categoryId,
+                                   @Param("locationId") Long locationId,
+                                   @Param("since") LocalDateTime since,
+                                   Pageable pageable);
 }

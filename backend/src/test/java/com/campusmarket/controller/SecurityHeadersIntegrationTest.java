@@ -1,5 +1,6 @@
 package com.campusmarket.controller;
 
+import com.campusmarket.repository.AiMatchRepository;
 import com.campusmarket.repository.AppUserRepository;
 import com.campusmarket.repository.AttachmentRepository;
 import com.campusmarket.repository.AuditLogRepository;
@@ -53,6 +54,9 @@ class SecurityHeadersIntegrationTest {
     private AuditLogRepository auditLogRepository;
     @MockitoBean
     private ClaimReviewRepository claimReviewRepository;
+
+    @MockitoBean
+    private AiMatchRepository aiMatchRepository;
 
     @Test
     @DisplayName("健康检查响应带齐安全响应头")

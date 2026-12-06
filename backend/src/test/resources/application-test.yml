@@ -32,6 +32,10 @@ app:
       minutes: 10
       # 集成测试需要反复登录，开放调试重置接口（仅 test profile 生效）
       debug-reset: true
+  ai:
+    # 测试环境绝不访问真实模型：固定关闭，验证的是"AI 不可用时的降级路径"
+    enabled: false
+    api-key: ""
 
 logging:
   level:

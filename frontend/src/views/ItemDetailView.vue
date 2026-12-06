@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getItem } from '@/api/items'
 import { createClaim, listUserReviews } from '@/api/claims'
+import { fetchSimilarItems } from '@/api/ai'
 import { useDictStore } from '@/stores/dict'
 import { useAuthStore } from '@/stores/auth'
 import StatusTag from '@/components/StatusTag.vue'
@@ -22,6 +23,10 @@ const notFound = ref(false)
 const reviews = ref([])
 const reviewTotal = ref(0)
 const reviewLoading = ref(false)
+
+/** AI 撮合结果：只展示公开信息，没有匹配就不显示整块 */
+const similar = ref([])
+const similarLoading = ref(false)
 
 const claimDialog = ref(false)
 const claimForm = reactive({ featureDesc: '' })
@@ -44,6 +49,7 @@ async function fetchDetail() {
     item.value = await getItem(route.params.id)
     activeIndex.value = 0
     fetchReviews()
+    fetchSimilar()
   } catch {
     notFound.value = true
   } finally {
@@ -60,6 +66,15 @@ async function fetchReviews() {
     reviewTotal.value = data?.totalElements ?? 0
   } finally {
     reviewLoading.value = false
+  }
+}
+
+async function fetchSimilar() {
+  similarLoading.value = true
+  try {
+    similar.value = (await fetchSimilarItems(route.params.id)) ?? []
+  } finally {
+    similarLoading.value = false
   }
 }
 
@@ -180,6 +195,33 @@ onMounted(async () => {
         <div class="body">
           <h3>详细描述</h3>
           <p class="body__text">{{ item.description }}</p>
+        </div>
+      </el-card>
+
+      <el-card v-if="similar.length" v-loading="similarLoading" shadow="never" class="panel">
+        <template #header>
+          <div class="panel__header">
+            <span>可能相关的信息</span>
+            <span class="panel__count">AI 按文字与分类地点相似度推荐，仅供参考</span>
+          </div>
+        </template>
+
+        <div class="similar">
+          <div
+            v-for="entry in similar"
+            :key="entry.itemId"
+            class="similar__item"
+            @click="router.push(`/items/${entry.itemId}`)"
+          >
+            <div class="similar__head">
+              <el-tag :type="entry.type === 'LOST' ? 'warning' : 'success'" effect="plain" size="small">
+                {{ typeLabel(entry.type) }}
+              </el-tag>
+              <span class="similar__title">{{ entry.title }}</span>
+              <el-tag type="info" effect="plain" size="small">相似度 {{ entry.score }}</el-tag>
+            </div>
+            <p v-if="entry.reason" class="similar__reason">{{ entry.reason }}</p>
+          </div>
         </div>
       </el-card>
 
@@ -374,5 +416,45 @@ onMounted(async () => {
 
 .dialog__tip {
   margin-bottom: 12px;
+}
+
+.similar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.similar__item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--el-border-color-lighter);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.similar__item:hover {
+  border-color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+
+.similar__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.similar__title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.similar__head :deep(.el-tag:last-child) {
+  margin-left: auto;
+}
+
+.similar__reason {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>

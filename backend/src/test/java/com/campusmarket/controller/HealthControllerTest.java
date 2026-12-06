@@ -1,5 +1,6 @@
 package com.campusmarket.controller;
 
+import com.campusmarket.repository.AiMatchRepository;
 import com.campusmarket.repository.AppUserRepository;
 import com.campusmarket.repository.AttachmentRepository;
 import com.campusmarket.repository.AuditLogRepository;
@@ -54,6 +55,9 @@ class HealthControllerTest {
     private ClaimReviewRepository claimReviewRepository;
     @MockitoBean
     private AuditLogRepository auditLogRepository;
+
+    @MockitoBean
+    private AiMatchRepository aiMatchRepository;
 
     @Test
     @DisplayName("GET /api/health 返回 code=0、status=up 与格式化时间")

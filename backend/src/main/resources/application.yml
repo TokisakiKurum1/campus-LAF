@@ -59,6 +59,15 @@ app:
   http:
     # 普通请求体上限；图片上传（multipart）不受此限，仍走 2MB 业务校验
     max-request-body: 100KB
+  ai:
+    # DeepSeek 接入：开关关闭或未配置 key 时，所有 AI 接口走规则降级，主流程不受影响。
+    # key 只从环境变量注入，配置文件里不留任何真实密钥。
+    enabled: ${AI_ENABLED:true}
+    api-key: ${DEEPSEEK_API_KEY:}
+    base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+    model: ${DEEPSEEK_MODEL:deepseek-chat}
+    max-tokens: 800
+    timeout-seconds: 20
 
 ---
 # 默认 profile（未显式激活 dev）不连接数据库：

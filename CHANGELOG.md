@@ -5,6 +5,13 @@
 ## [Unreleased]
 
 ### 新增
+- AI 助手（DeepSeek，第 11 课）：`ai/AiClient`（JDK HttpClient，超时/非 200/解析失败均降级）、`ai/PiiMasker`（手机号与学号先脱敏再出域）
+- AI 分类建议：`POST /api/ai/suggest-category`，发布页「AI 帮我分类」按标题与描述推荐分类/地点（带置信度），点击标签填入，仍可手改
+- AI 审核预检：`GET /api/admin/reviews/{itemId}/ai-check`，规则命中（手机号、疑似学号、敏感词、字数过短）始终可用，模型只做补充；审核页「AI 预检」弹窗展示风险等级与建议动作，不改变状态
+- AI 撮合：`V7__ai_match.sql` 建 `ai_match` 表；审核通过事务提交后由 `ItemPublishedListener` 异步撮合（`@Async aiExecutor`），相似度 ≥65 才落库并给双方发站内消息；`GET /api/ai/items/{id}/similar` 供详情页「可能相关」使用
+- AI 看板简报：`GET /api/admin/stats/insight`，三句话运营摘要（10 分钟缓存），模型不可用时退回 SQL 聚合的规则摘要
+- 前端接入：`api/ai.js`、发布页 AI 建议区、审核页 AI 预检弹窗、看板简报卡片、详情页「可能相关」区块
+- 新测试 19 例：`PiiMaskerTest` 5、`AiIntegrationTest` 10（全部走降级路径）、`AiMatchServiceTest` 4（假模型客户端验证阈值/落库/通知/去重），后端合计 246 例
 - 期末补齐（第 10 课）：信息生命周期 `POST /api/items/{id}/close|duplicate|renew` 与 `ItemExpiryJob`（每 30 分钟扫描 30 天未归还信息，走状态机 `EXPIRE`）
 - 多条件检索：`GET /api/items` 支持 `type`、`locationId`、`dateFrom`、`dateTo`、`sort=latest|oldest`，`ItemRepository#searchPublic` 全条件可选
 - 统计看板：`GET /api/admin/stats`（信息/认领/用户总量、状态分布、分类分布、近 7 天发布量），前端 `AdminDashboardView` 用 ECharts 画四图 + 指标卡
@@ -90,6 +97,9 @@
 - `SpaForwardingIntegrationTest`（5 例）：SPA 路由转发到 `index.html`、静态资源放行、`/api/**` 不被吞、CSP 与安全头仍生效；后端测试合计 175 个用例全部通过
 
 ### 决策
+- AI 复用既有权限点（`item:create` 分类建议、`review:list` 预检、`admin:list` 看板简报），不新增权限点、不改权限矩阵，避免"一个动作两个权限"。
+- 撮合用"审核通过事务提交后异步执行"：审核响应不被模型耗时拖慢，模型失败也不影响审核结果；重复审核由 `uk_ai_match_pair` 去重。
+- 模型只由后端调用，密钥只从环境变量读；测试环境固定 `app.ai.enabled=false`，测试永不访问真实模型。
 - 信息生命周期三件事：关闭要求"无进行中认领"，避免把已接受的交接单悬空；复制再发布只允许终态（已关闭/已过期/已驳回）并生成新记录，保留原记录可追溯；续期只给"到期前 3 天"窗口，防止无限续期占用搜索位
 - 站内消息只做"状态变化通知"（认领接受/拒绝/取消/完成），不做聊天、不做外部推送；消息与业务解耦在 `MessageService`，后续换短信/推送只改这一层
 - 统计看板权限用 `hasAnyAuthority('review:list','admin:list')`：管理员需要看板但不应拥有人事类权限；超管额外拥有 `admin:list`
@@ -148,6 +158,8 @@
 - CSP 由 `default-src 'none'` 放宽为 `default-src 'self'`：页面要加载自己的 js/css、Element Plus 会注入行内样式；`frame-ancestors 'none'`、`nosniff`、`DENY` 保持不变
 
 ### 变更
+- `application.yml` 新增 `app.ai`（enabled/api-key/base-url/model/max-tokens/timeout-seconds）；`.env.example` 新增 DeepSeek 段并注明留空即降级；`SecurityConfig` 放行 `GET /api/ai/items/*/similar`。
+- 8 个 local profile 测试补 `@MockitoBean AiMatchRepository`，修复"新增仓储导致无库上下文启动失败"的连锁问题。
 - 删除过期的 `db/schema.sql`、`db/data.sql`（仍是第一版单表设计），数据库初始化统一由 `sql/init.sql` 与 Flyway 承担
 - `ItemRepository#searchPublic` 由 3 个参数扩为 `categoryId/type/locationId/keyword/dateFrom/dateTo`（均可空），`ItemService#listPublic` 同步改签名；`ItemServiceImpl` 注入 `ClaimRepository` 以支持"关闭前检查进行中认领"
 - `StatsController` 权限从只认 `admin:list` 改为 `review:list` 或 `admin:list`，修复管理员打开看板 403

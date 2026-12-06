@@ -1,5 +1,6 @@
 package com.campusmarket.controller;
 
+import com.campusmarket.repository.AiMatchRepository;
 import com.campusmarket.repository.AppUserRepository;
 import com.campusmarket.repository.AttachmentRepository;
 import com.campusmarket.repository.AuditLogRepository;
@@ -66,6 +67,9 @@ class ExceptionHandlingIntegrationTest {
     private AuditLogRepository auditLogRepository;
     @MockitoBean
     private ClaimReviewRepository claimReviewRepository;
+
+    @MockitoBean
+    private AiMatchRepository aiMatchRepository;
 
     @TestConfiguration
     static class FaultConfig {

@@ -1,30 +1,38 @@
--- ============================================================
--- 校园失物招领 · MySQL 8 初始化脚本
--- ------------------------------------------------------------
--- 用法（在本机 MySQL 8 命令行）：
---   mysql -uroot -p < sql/init.sql
--- 或先登录再执行：
---   source D:/DSH Work/campus-LAF/sql/init.sql
+-- =====================================================================
+-- 校园失物招领（campus-LAF）MySQL 8 初始化脚本
+-- ---------------------------------------------------------------------
+-- 用法（PowerShell / cmd 均可）：
+--   mysql -uroot -p --default-character-set=utf8mb4 < sql/init.sql
+-- 或者先建空库再用 Flyway 迁移（两种方式二选一，不要混用）：
+--   CREATE DATABASE campus_laf DEFAULT CHARACTER SET utf8mb4;
+--   mvn spring-boot:run -Dspring-boot.run.profiles=dev
 --
--- 内容说明：
---   1) 建库 campus_laf（utf8mb4_0900_ai_ci）
---   2) 15 张业务表 + Flyway 版本表（结构与后端 JPA 实体一一对应）
---   3) 字典与权限数据：分类 10、地点 8、帮助 4、权限点 37、角色授权 64
---   4) flyway_schema_history 标记 V1~V6 已应用，应用启动时不会重复迁移
---
--- 不含演示用户、失物信息与认领单：
---   用 dev profile 启动后端时 DataSeeder 会自动创建测试账号
---   （2024001~2024020 / admin01 / root01，口令 Test@1234）与演示数据。
--- ============================================================
+-- 内容：
+--   1) 建库 campus_laf（utf8mb4 / utf8mb4_0900_ai_ci）
+--   2) 17 张业务表（含 ai_match）+ Flyway 版本表（结构与后端 JPA 实体一一对应）
+--   3) 字典、帮助页、权限点与角色授权数据（不含演示用户与演示信息）
+--   4) flyway_schema_history 标记 V1~V7 已应用，应用启动时不会重复迁移
+-- 注意：
+--   - 脚本含 DROP TABLE，请勿对已有生产库执行；
+--   - 演示账号由 dev profile 的 DataSeeder 幂等写入，这里不插入任何用户。
+-- =====================================================================
 
-CREATE DATABASE IF NOT EXISTS `campus_laf`
-    DEFAULT CHARACTER SET utf8mb4
-    COLLATE utf8mb4_0900_ai_ci;
-
+CREATE DATABASE IF NOT EXISTS `campus_laf` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 USE `campus_laf`;
 
 SET NAMES utf8mb4;
 SET FOREIGN_KEY_CHECKS = 0;
+
+/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
+/*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;
+/*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;
+/*!50503 SET NAMES utf8mb4 */;
+/*!40103 SET @OLD_TIME_ZONE=@@TIME_ZONE */;
+/*!40103 SET TIME_ZONE='+00:00' */;
+/*!40014 SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS, UNIQUE_CHECKS=0 */;
+/*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */;
+/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;
+/*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */;
 DROP TABLE IF EXISTS `admin_grant`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -42,6 +50,24 @@ CREATE TABLE `admin_grant` (
   CONSTRAINT `fk_grant_user` FOREIGN KEY (`user_id`) REFERENCES `app_user` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `ck_grant_scope` CHECK ((`scope` in (_utf8mb4'CONTENT_REVIEW',_utf8mb4'ACCOUNT_MANAGE',_utf8mb4'AUDIT_READ')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='管理员授权';
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `ai_match`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `ai_match` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键',
+  `item_id` bigint NOT NULL COMMENT '新发布的信息 ID',
+  `matched_item_id` bigint NOT NULL COMMENT '被匹配到的信息 ID',
+  `score` int NOT NULL COMMENT '相似度分数 0-100（模型给出）',
+  `reason` varchar(200) DEFAULT NULL COMMENT '模型给出的匹配理由（已脱敏）',
+  `created_at` datetime NOT NULL COMMENT '创建时间',
+  `updated_at` datetime NOT NULL COMMENT '更新时间',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_ai_match_pair` (`item_id`,`matched_item_id`),
+  KEY `idx_ai_match_matched` (`matched_item_id`),
+  CONSTRAINT `fk_ai_match_item` FOREIGN KEY (`item_id`) REFERENCES `item` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_ai_match_matched` FOREIGN KEY (`matched_item_id`) REFERENCES `item` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='AI 图文撮合结果';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `app_user`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -155,7 +181,7 @@ CREATE TABLE `claim` (
   CONSTRAINT `fk_claim_item` FOREIGN KEY (`item_id`) REFERENCES `item` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `ck_claim_invalid_reason` CHECK (((`invalid_reason` is null) or (`invalid_reason` in (_utf8mb4'OTHERS_ACCEPTED',_utf8mb4'TIMEOUT',_utf8mb4'ITEM_CLOSED',_utf8mb4'ITEM_TAKEN_DOWN')))),
   CONSTRAINT `ck_claim_status` CHECK ((`status` in (_utf8mb4'PENDING',_utf8mb4'ACCEPTED',_utf8mb4'COMPLETED',_utf8mb4'REJECTED',_utf8mb4'CANCELLED',_utf8mb4'EXPIRED')))
-) ENGINE=InnoDB AUTO_INCREMENT=29 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='认领单';
+) ENGINE=InnoDB AUTO_INCREMENT=30 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='认领单';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `claim_review`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -326,7 +352,7 @@ CREATE TABLE `message` (
   KEY `idx_message_recipient` (`recipient_id`,`read_at`,`created_at`),
   CONSTRAINT `fk_message_recipient` FOREIGN KEY (`recipient_id`) REFERENCES `app_user` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT `ck_message_type` CHECK ((`type` in (_utf8mb4'CLAIM_ACCEPTED',_utf8mb4'CLAIM_REJECTED',_utf8mb4'CLAIM_CANCELLED',_utf8mb4'CLAIM_COMPLETED',_utf8mb4'SYSTEM')))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='站内消息';
+) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='站内消息';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `permission`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -384,8 +410,20 @@ CREATE TABLE `student_verification` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='学生认证绑定';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
-
 -- ---------- 字典、权限与 Flyway 版本 ----------
+/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
+/*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;
+/*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;
+/*!50503 SET NAMES utf8mb4 */;
+/*!40103 SET @OLD_TIME_ZONE=@@TIME_ZONE */;
+/*!40103 SET TIME_ZONE='+00:00' */;
+/*!40014 SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS, UNIQUE_CHECKS=0 */;
+/*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */;
+/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;
+/*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */;
+
+LOCK TABLES `category` WRITE;
+/*!40000 ALTER TABLE `category` DISABLE KEYS */;
 INSERT INTO `category` (`id`, `code`, `name`, `sort_order`, `enabled`, `created_at`, `updated_at`) VALUES (1,'CARD','证件卡片',10,1,'2026-12-01 21:13:59','2026-12-01 21:13:59'),(2,'ELECTRONICS','电子设备',20,1,'2026-12-01 21:13:59','2026-12-01 21:13:59'),(3,'BOOK','书籍资料',30,1,'2026-12-01 21:13:59','2026-12-01 21:13:59'),(4,'KEY','钥匙',40,1,'2026-12-01 21:13:59','2026-12-01 21:13:59'),(5,'CLOTHING','衣物',50,1,'2026-12-01 21:13:59','2026-12-01 21:13:59'),(6,'DAILY','生活用品',60,1,'2026-12-01 21:13:59','2026-12-01 21:13:59'),(7,'OTHER','其他',90,1,'2026-12-01 21:13:59','2026-12-01 21:13:59'),(8,'SPORTS','运动器材',70,1,'2026-12-01 21:14:03','2026-12-01 21:14:03'),(9,'UMBRELLA','雨具',80,1,'2026-12-01 21:14:03','2026-12-01 21:14:03'),(10,'JEWELRY','饰品',90,1,'2026-12-01 21:14:03','2026-12-01 21:14:03');
 /*!40000 ALTER TABLE `category` ENABLE KEYS */;
 UNLOCK TABLES;
@@ -416,9 +454,14 @@ UNLOCK TABLES;
 
 LOCK TABLES `flyway_schema_history` WRITE;
 /*!40000 ALTER TABLE `flyway_schema_history` DISABLE KEYS */;
-INSERT INTO `flyway_schema_history` (`installed_rank`, `version`, `description`, `type`, `script`, `checksum`, `installed_by`, `installed_on`, `execution_time`, `success`) VALUES (1,'1','init','SQL','V1__init.sql',778116129,'root','2026-12-01 13:13:59',406,1),(2,'2','seed dict','SQL','V2__seed_dict.sql',987264200,'root','2026-12-01 13:13:59',8,1),(3,'3','permission','SQL','V3__permission.sql',75724303,'root','2026-12-01 13:28:59',64,1),(4,'4','claim review','SQL','V4__claim_review.sql',1949426078,'root','2026-12-01 15:00:45',57,1),(5,'5','audit action role update','SQL','V5__audit_action_role_update.sql',1077916,'root','2026-12-02 10:56:22',75,1),(6,'6','message','SQL','V6__message.sql',1237467095,'root','2026-12-05 18:25:41',70,1);
+INSERT INTO `flyway_schema_history` (`installed_rank`, `version`, `description`, `type`, `script`, `checksum`, `installed_by`, `installed_on`, `execution_time`, `success`) VALUES (1,'1','init','SQL','V1__init.sql',778116129,'root','2026-12-01 13:13:59',406,1),(2,'2','seed dict','SQL','V2__seed_dict.sql',987264200,'root','2026-12-01 13:13:59',8,1),(3,'3','permission','SQL','V3__permission.sql',75724303,'root','2026-12-01 13:28:59',64,1),(4,'4','claim review','SQL','V4__claim_review.sql',1949426078,'root','2026-12-01 15:00:45',57,1),(5,'5','audit action role update','SQL','V5__audit_action_role_update.sql',1077916,'root','2026-12-02 10:56:22',75,1),(6,'6','message','SQL','V6__message.sql',1237467095,'root','2026-12-05 18:25:41',70,1),(7,'7','ai match','SQL','V7__ai_match.sql',-1249977813,'root','2026-12-06 09:59:35',89,1);
 /*!40000 ALTER TABLE `flyway_schema_history` ENABLE KEYS */;
 UNLOCK TABLES;
 
-
 SET FOREIGN_KEY_CHECKS = 1;
+
+-- 自检：执行后可直接跑这几条确认
+-- SELECT COUNT(*) AS tables_cnt FROM information_schema.tables WHERE table_schema = 'campus_laf';
+-- SELECT COUNT(*) AS permission_cnt FROM permission;
+-- SELECT role, COUNT(*) FROM role_permission GROUP BY role ORDER BY role;
+-- SELECT version, success FROM flyway_schema_history ORDER BY installed_rank;

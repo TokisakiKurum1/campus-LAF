@@ -1,5 +1,6 @@
 package com.campusmarket.controller;
 
+import com.campusmarket.repository.AiMatchRepository;
 import com.campusmarket.repository.AppUserRepository;
 import com.campusmarket.repository.AttachmentRepository;
 import com.campusmarket.repository.AuditLogRepository;
@@ -61,6 +62,9 @@ class SpaForwardingIntegrationTest {
     private ClaimReviewRepository claimReviewRepository;
     @MockitoBean
     private AuditLogRepository auditLogRepository;
+
+    @MockitoBean
+    private AiMatchRepository aiMatchRepository;
 
     @Test
     @DisplayName("刷新 /login 时内部转发到 /index.html，而不是 404")

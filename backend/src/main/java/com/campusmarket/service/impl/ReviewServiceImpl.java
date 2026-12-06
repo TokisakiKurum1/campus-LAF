@@ -1,5 +1,6 @@
 package com.campusmarket.service.impl;
 
+import com.campusmarket.ai.ItemPublishedEvent;
 import com.campusmarket.common.BizException;
 import com.campusmarket.common.ErrorCode;
 import com.campusmarket.dto.BatchReviewResponse;
@@ -17,6 +18,7 @@ import com.campusmarket.service.OrderStatusMachine;
 import com.campusmarket.service.ReviewService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -41,6 +43,7 @@ public class ReviewServiceImpl implements ReviewService {
     private final ItemRepository itemRepository;
     private final AuditLogRepository auditLogRepository;
     private final ClaimRepository claimRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional(readOnly = true)
@@ -71,6 +74,8 @@ public class ReviewServiceImpl implements ReviewService {
 
         writeAudit(operatorId, "ITEM_APPROVE", itemId, null, from, to);
         log.info("[Review] 审核通过：itemId={}，operatorId={}，{} -> {}", itemId, operatorId, from, to);
+        // 事务提交后再异步做 AI 撮合：既不影响审核响应时间，也不会在事务里发网络请求
+        eventPublisher.publishEvent(new ItemPublishedEvent(itemId));
         return ItemResponse.from(saved);
     }
 

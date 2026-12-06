@@ -81,6 +81,8 @@ public class SecurityConfig {
         auth.requestMatchers(HttpMethod.GET, "/api/help").permitAll();
                     // 某人收到的评价是公开信息，不含联系方式
                     auth.requestMatchers(HttpMethod.GET, "/api/users/*/reviews").permitAll();
+                    // AI 撮合结果与公开详情同级：只返回仍然公开的对端信息，匿名可看
+                    auth.requestMatchers(HttpMethod.GET, "/api/ai/items/*/similar").permitAll();
                     // 上传目录是公开的静态资源，图片本身不含隐私信息；路径用 UUID，不可枚举
                     auth.requestMatchers("/uploads/**").permitAll();
                     // 生产环境由后端托管 Vue 打包产物：静态资源与前端路由必须匿名可读，

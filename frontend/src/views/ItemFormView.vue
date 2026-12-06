@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { createItem, getMyItem, updateItem, uploadImage } from '@/api/items'
+import { suggestCategory } from '@/api/ai'
 import { useDictStore } from '@/stores/dict'
 import { useAuthStore } from '@/stores/auth'
 import { ITEM_TYPES } from '@/utils/format'
@@ -35,6 +36,40 @@ const form = reactive({
 })
 
 const uploading = ref(false)
+
+/** AI 分类建议：只做推荐，用户点击标签才写入表单 */
+const aiLoading = ref(false)
+const aiResult = ref(null)
+
+async function askAi() {
+  if (!form.title.trim() && !form.description.trim()) {
+    ElMessage.warning('请先填写标题或描述，AI 才有依据')
+    return
+  }
+  aiLoading.value = true
+  try {
+    aiResult.value = await suggestCategory({
+      type: form.type,
+      title: form.title,
+      description: form.description
+    })
+    if (!aiResult.value.available) {
+      ElMessage.info(aiResult.value.note || 'AI 暂时不可用，请手动选择')
+    }
+  } finally {
+    aiLoading.value = false
+  }
+}
+
+function applyCategory(suggestion) {
+  form.categoryId = suggestion.id
+  ElMessage.success(`已应用分类：${suggestion.name}`)
+}
+
+function applyLocation(suggestion) {
+  form.locationId = suggestion.id
+  ElMessage.success(`已应用地点：${suggestion.name}`)
+}
 
 const rules = {
   type: [{ required: true, message: '请选择信息类型', trigger: 'change' }],
@@ -179,6 +214,40 @@ onMounted(async () => {
           <el-input v-model="form.title" maxlength="80" show-word-limit placeholder="一句话说清物品，例如：黑色雨伞，图书馆一楼丢失" />
         </el-form-item>
 
+        <el-form-item label="AI 助手">
+          <div class="ai-assist">
+            <el-button :loading="aiLoading" @click="askAi">AI 帮我分类</el-button>
+            <span class="form__hint">根据标题与描述推荐分类和地点，点击标签即可填入，仍可手动修改</span>
+            <div v-if="aiResult?.categories?.length" class="ai-assist__row">
+              <span class="ai-assist__label">分类建议</span>
+              <el-tag
+                v-for="suggestion in aiResult.categories"
+                :key="suggestion.id"
+                type="success"
+                effect="plain"
+                class="ai-assist__tag"
+                @click="applyCategory(suggestion)"
+              >
+                {{ suggestion.name }} · {{ Math.round((suggestion.confidence || 0) * 100) }}%
+              </el-tag>
+            </div>
+            <div v-if="aiResult?.locations?.length" class="ai-assist__row">
+              <span class="ai-assist__label">地点建议</span>
+              <el-tag
+                v-for="suggestion in aiResult.locations"
+                :key="suggestion.id"
+                type="warning"
+                effect="plain"
+                class="ai-assist__tag"
+                @click="applyLocation(suggestion)"
+              >
+                {{ suggestion.name }} · {{ Math.round((suggestion.confidence || 0) * 100) }}%
+              </el-tag>
+            </div>
+            <div v-if="aiResult?.note" class="form__hint">{{ aiResult.note }}</div>
+          </div>
+        </el-form-item>
+
         <el-form-item label="分类" prop="categoryId">
           <el-select v-model="form.categoryId" placeholder="请选择分类" class="form__control">
             <el-option v-for="item in dict.categories" :key="item.id" :label="item.name" :value="item.id" />
@@ -292,13 +361,35 @@ onMounted(async () => {
   color: var(--el-text-color-secondary);
 }
 
+/* AI 建议区：标签可点击填入，视觉上和普通表单项区分开 */
+.ai-assist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.ai-assist__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-assist__label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.ai-assist__tag {
+  cursor: pointer;
+}
+
 .images {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-}
-
-.images__item {
+}.images__item {
   position: relative;
   width: 104px;
   height: 104px;

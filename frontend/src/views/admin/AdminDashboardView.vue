@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import * as echarts from 'echarts'
 import { fetchStats } from '@/api/admin'
+import { fetchInsight } from '@/api/ai'
 
 /**
  * 统计看板：数据全部来自后端 /api/admin/stats 的实时聚合，
@@ -9,6 +10,10 @@ import { fetchStats } from '@/api/admin'
  */
 const loading = ref(false)
 const stats = ref(null)
+
+/** AI 简报：模型不可用时后端会退回规则摘要，这里只负责展示 */
+const insight = ref(null)
+const insightLoading = ref(false)
 
 const statusEl = ref(null)
 const categoryEl = ref(null)
@@ -126,8 +131,18 @@ function resize() {
   charts.forEach((chart) => chart.resize())
 }
 
+async function loadInsight() {
+  insightLoading.value = true
+  try {
+    insight.value = await fetchInsight()
+  } finally {
+    insightLoading.value = false
+  }
+}
+
 onMounted(() => {
   load()
+  loadInsight()
   window.addEventListener('resize', resize)
 })
 
@@ -175,6 +190,23 @@ onBeforeUnmount(() => {
       </el-card>
     </div>
 
+    <el-card v-loading="insightLoading" shadow="never" class="insight">
+      <template #header>
+        <div class="insight__head">
+          <span>AI 运营简报</span>
+          <el-tag v-if="insight && !insight.available" type="info" effect="plain" size="small">
+            规则摘要
+          </el-tag>
+          <el-tag v-else-if="insight" type="success" effect="plain" size="small">
+            {{ insight.model || '模型生成' }}
+          </el-tag>
+        </div>
+      </template>
+      <p v-if="insight?.summary" class="insight__text">{{ insight.summary }}</p>
+      <el-empty v-else description="暂无简报" :image-size="60" />
+      <div v-if="insight?.generatedAt" class="insight__meta">生成时间：{{ insight.generatedAt }}</div>
+    </el-card>
+
     <el-alert
       type="info"
       :closable="false"
@@ -189,6 +221,26 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.insight__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+
+.insight__text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.9;
+  white-space: pre-line;
+}
+
+.insight__meta {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
 .head {

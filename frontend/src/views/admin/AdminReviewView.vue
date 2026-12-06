@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { approveItem, listPendingReviews, rejectItem, takedownItem } from '@/api/admin'
+import { fetchAiCheck } from '@/api/ai'
 import StatusTag from '@/components/StatusTag.vue'
 import { formatDateTime, typeLabel } from '@/utils/format'
 
@@ -19,6 +20,36 @@ const rejectReason = ref('')
 
 const takedownDialog = ref(false)
 const takedownForm = reactive({ itemId: '', reason: '' })
+
+/** AI 预检：只读建议，通过/驳回仍需人工点按钮 */
+const aiDialog = ref(false)
+const aiLoading = ref(false)
+const aiCheck = ref(null)
+const aiTarget = ref(null)
+
+const RISK_META = {
+  HIGH: { label: '高风险', type: 'danger' },
+  MEDIUM: { label: '中风险', type: 'warning' },
+  LOW: { label: '低风险', type: 'success' }
+}
+
+const ACTION_LABELS = {
+  APPROVE: '建议通过',
+  REVIEW: '建议人工复核',
+  REJECT: '建议驳回'
+}
+
+async function openAiCheck(row) {
+  aiTarget.value = row
+  aiCheck.value = null
+  aiDialog.value = true
+  aiLoading.value = true
+  try {
+    aiCheck.value = await fetchAiCheck(row.id)
+  } finally {
+    aiLoading.value = false
+  }
+}
 
 async function fetchData() {
   loading.value = true
@@ -145,10 +176,11 @@ onMounted(fetchData)
           <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
         </el-table-column>
 
-        <el-table-column label="操作" width="180" fixed="right">
+        <el-table-column label="操作" width="230" fixed="right">
           <template #default="{ row }">
             <el-button link type="success" @click="handleApprove(row)">通过</el-button>
             <el-button link type="danger" @click="openReject(row)">驳回</el-button>
+            <el-button link type="primary" @click="openAiCheck(row)">AI 预检</el-button>
             <el-button link type="primary" @click="router.push(`/items/${row.id}`)">详情</el-button>
           </template>
         </el-table-column>
@@ -183,6 +215,47 @@ onMounted(fetchData)
       <template #footer>
         <el-button @click="rejectDialog = false">取消</el-button>
         <el-button type="danger" @click="submitReject">确认驳回</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="aiDialog" title="AI 审核预检" width="520px">
+      <div v-loading="aiLoading" class="ai">
+        <p class="dialog__tip">
+          AI 只给参考意见，是否通过仍由你决定；规则命中不依赖模型，始终可用。
+        </p>
+        <template v-if="aiCheck">
+          <div class="ai__row">
+            <span class="ai__label">信息</span>
+            <el-link type="primary" :underline="false" @click="router.push(`/items/${aiTarget.id}`)">
+              {{ aiTarget?.title }}
+            </el-link>
+          </div>
+          <div class="ai__row">
+            <span class="ai__label">风险等级</span>
+            <el-tag :type="RISK_META[aiCheck.riskLevel]?.type || 'info'" effect="plain">
+              {{ RISK_META[aiCheck.riskLevel]?.label || aiCheck.riskLevel }}
+            </el-tag>
+            <el-tag type="info" effect="plain">
+              {{ ACTION_LABELS[aiCheck.suggestedAction] || aiCheck.suggestedAction }}
+            </el-tag>
+            <el-tag v-if="!aiCheck.available" type="info" effect="plain">规则判断</el-tag>
+          </div>
+          <div v-if="aiCheck.ruleHits?.length" class="ai__row">
+            <span class="ai__label">规则命中</span>
+            <el-tag v-for="hit in aiCheck.ruleHits" :key="hit" type="warning" effect="plain" size="small">
+              {{ hit }}
+            </el-tag>
+          </div>
+          <div v-if="aiCheck.advice" class="ai__advice">{{ aiCheck.advice }}</div>
+          <ul v-if="aiCheck.reasons?.length" class="ai__reasons">
+            <li v-for="reason in aiCheck.reasons" :key="reason">{{ reason }}</li>
+          </ul>
+        </template>
+      </div>
+      <template #footer>
+        <el-button @click="aiDialog = false">关闭</el-button>
+        <el-button type="success" @click="handleApprove(aiTarget); aiDialog = false">直接通过</el-button>
+        <el-button type="danger" @click="openReject(aiTarget); aiDialog = false">驳回</el-button>
       </template>
     </el-dialog>
 
@@ -253,5 +326,41 @@ onMounted(fetchData)
   margin: 0 0 10px;
   font-size: 13px;
   color: var(--el-text-color-secondary);
+}
+
+.ai {
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ai__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+
+.ai__label {
+  width: 64px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.ai__advice {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--el-fill-color-light);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.ai__reasons {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
 }
 </style>
