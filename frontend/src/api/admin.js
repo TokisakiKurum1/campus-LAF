@@ -33,3 +33,9 @@ export const batchReview = (itemIds, action, reason) =>
 
 /** 统计看板：管理员（review:list）与超管（admin:list）都可读 */
 export const fetchStats = () => request.get('/admin/stats')
+
+/**
+ * 审计日志（SA-02，仅超管）：
+ * 参数 operatorId / action / targetType / targetId / from / to（yyyy-MM-dd）都可选。
+ */
+export const listAuditLogs = (params) => request.get('/admin/audit-logs', { params })

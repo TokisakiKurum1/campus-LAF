@@ -5,6 +5,11 @@
 ## [Unreleased]
 
 ### 新增
+- 交接表单（S-08）：`PUT /api/claims/{id}/handover` 写入或修改线下交接约定（时间、地点、备注，仅「已接受」可写，每次保存追加一个历史版本）、`GET /api/claims/{id}/handover` 返回当前约定（未填写时 `filled=false`）、`GET /api/claims/{id}/handover/history` 按版本号倒序返回修改历史；权限点复用 `handover:write` / `handover:read` / `handover:read-history`，约定内容双方可读、仅双方可写
+- 交接表单前端：`MyClaimsView` 在「已接受」的认领单上提供「交接约定」弹窗（时间、地点、备注 + 历史版本时间线），买家与卖家两个视角共用同一套交互
+- 审计日志查询（SA-02）：`GET /api/admin/audit-logs`（仅 `audit:read`，即超级管理员），支持 `operatorId`、`action`、`targetType`、`targetId`、`from` / `to` 与分页，返回操作人昵称；管理员的审核、下架、批量审核、建号与改角色都会出现在这里
+- 前端操作日志页：`/admin/audit-logs`，超管菜单新增「操作日志」，支持动作/对象/日期筛选与详情 JSON 弹窗
+- 新测试 17 例：`HandoverIntegrationTest` 9（未填写空视图、双方可读可写、历史版本号、非双方 10007、待处理 40901、参数 40001、匿名 401、管理员 403）、`AuditLogIntegrationTest` 8（分页与昵称、三类过滤、日期边界、管理员/学生越权、匿名、分页上限），后端合计 263 例
 - AI 助手（DeepSeek，第 11 课）：`ai/AiClient`（JDK HttpClient，超时/非 200/解析失败均降级）、`ai/PiiMasker`（手机号与学号先脱敏再出域）
 - AI 分类建议：`POST /api/ai/suggest-category`，发布页「AI 帮我分类」按标题与描述推荐分类/地点（带置信度），点击标签填入，仍可手改
 - AI 审核预检：`GET /api/admin/reviews/{itemId}/ai-check`，规则命中（手机号、疑似学号、敏感词、字数过短）始终可用，模型只做补充；审核页「AI 预检」弹窗展示风险等级与建议动作，不改变状态
@@ -97,6 +102,9 @@
 - `SpaForwardingIntegrationTest`（5 例）：SPA 路由转发到 `index.html`、静态资源放行、`/api/**` 不被吞、CSP 与安全头仍生效；后端测试合计 175 个用例全部通过
 
 ### 决策
+- 交接表单每次保存都追加一条 `handover_revision`，主表只保留当前值：历史不可改写，纠纷时能还原"谁在什么时候改了什么"
+- 交接表单保存不发站内消息：`message.type` 的 CHECK 只允许五种既有类型，为一个提示加迁移不值得，改为在「我的认领」里直接看到约定
+- 审计日志的日期过滤用「次日零点前」的开区间，不用 `BETWEEN`，避免漏掉当天最后一毫秒的记录
 - AI 复用既有权限点（`item:create` 分类建议、`review:list` 预检、`admin:list` 看板简报），不新增权限点、不改权限矩阵，避免"一个动作两个权限"。
 - 撮合用"审核通过事务提交后异步执行"：审核响应不被模型耗时拖慢，模型失败也不影响审核结果；重复审核由 `uk_ai_match_pair` 去重。
 - 模型只由后端调用，密钥只从环境变量读；测试环境固定 `app.ai.enabled=false`，测试永不访问真实模型。
@@ -158,6 +166,8 @@
 - CSP 由 `default-src 'none'` 放宽为 `default-src 'self'`：页面要加载自己的 js/css、Element Plus 会注入行内样式；`frame-ancestors 'none'`、`nosniff`、`DENY` 保持不变
 
 ### 变更
+- 8 个 local profile 测试补 `@MockitoBean HandoverRepository` 与 `HandoverRevisionRepository`，修复新增 `HandoverServiceImpl` 导致的"无库上下文启动失败"（25 例报错 → 全绿）
+- 自动化测试总量 246 → 263 例；`sql/init.sql` 与文档中的用例数字同步更新
 - `application.yml` 新增 `app.ai`（enabled/api-key/base-url/model/max-tokens/timeout-seconds）；`.env.example` 新增 DeepSeek 段并注明留空即降级；`SecurityConfig` 放行 `GET /api/ai/items/*/similar`。
 - 8 个 local profile 测试补 `@MockitoBean AiMatchRepository`，修复"新增仓储导致无库上下文启动失败"的连锁问题。
 - 删除过期的 `db/schema.sql`、`db/data.sql`（仍是第一版单表设计），数据库初始化统一由 `sql/init.sql` 与 Flyway 承担
@@ -245,6 +255,12 @@
 - `docker-compose.yml`：`mysql:8.0`（utf8mb4、`utf8mb4_0900_ai_ci`、`Asia/Shanghai`、`mysqladmin ping` 健康检查、`mysql-data` 数据卷、宿主 3307）+ `app`（`depends_on: condition: service_healthy`、Flyway 自动迁移、8080、`uploads` 数据卷、`bash /dev/tcp` 健康检查、显式关闭 `/api/dev` 调试入口）
 - 决策：前端在镜像构建期嵌入 JAR（不额外跑 Nginx）；口令与 JWT 密钥只从 `.env` 读取，compose 里用 `${VAR:?}` 强制校验，不用默认值；MySQL 宿主端口改 3307 以避开本机 3306
 - 文档：`README.md` 增「Docker 一键启动（MySQL + 应用）」小节
+- 实测通过（2026-12-07，Docker 29.10.1 / Engine 29.10.1 / WSL2 后端）：`docker compose up -d --build` 成功，`campus-laf-mysql`（3307→3306）与 `campus-laf-app`（8080）均 healthy；空库首启 Flyway 依次执行 V1–V7（`now at version v7`，7 条记录 `success=1`），`DataSeeder` 写入 22 账号 / 10 分类 / 8 地点 / 50 失物信息（8 种状态）/ 25 认领单（6 种状态）/ 37 权限点 / 64 条授权
+- 实测验证：`GET /api/health` 200、`GET /` 与 `/login`、`/items/1`、`/admin/dashboard` 均 200（SPA 刷新不回退）、`POST /api/auth/login`（2024001 / Test@1234）返回 28 个权限点、`POST /api/uploads/image` 落盘 `/app/uploads` 且 `GET /uploads/<uuid>.png` 200
+- 幂等与持久化实测：`docker compose restart app` 与 `docker compose down`（保留卷）+ `up -d` 后，日志均为 `Schema is up to date. No migration necessary.` + `已存在 22 个账号，判定为已初始化，跳过种子数据（幂等）`；表行数（22/50/25/7）与已上传图片均不变
+- 环境处理：直连 Docker Hub 超时（`dial tcp ... registry-1.docker.io:443`），在 `C:\Users\Tokis\.docker\daemon.json` 配 `registry-mirrors`（docker.1ms.run、docker.m.daocloud.io、hub.rat.dev，原文件备份为 `daemon.json.bak-20261207`）后 3 个基础镜像与 `mysql:8.0` 全部拉取成功；首次构建耗时约 6 分钟（含 `npm ci` 133 包与 `mvn dependency:go-offline`）
+- 已知告警：容器内 Node 为 v20.20.2，`npm ci` 对 `@vueuse/core@15` 等报 `EBADENGINE`（要求 node≥22），但 Vite 构建仍成功；如需消除可把 Stage 1 换成 `node:22-slim`
+- 文档：`README.md` 的 Docker 小节补实测记录表、镜像加速与 8080 占用两个常见问题，迁移范围由 V1–V6 修正为 V1–V7
 - 图片：`ItemServiceImpl#create` 改为先校验 `images` 再落库，避免非法地址留下"幽灵"记录（测试实测：非法数组时 item 仍被写入）；`update` 以 `null` 表示不改图、空数组表示清空、数组表示整体覆盖
 - 图片：`vite.config.js` 增加 `/uploads` 代理到 `http://localhost:8080`，否则开发态缩略图 404
 - 图片：8 个 local 档测试（无 JPA）补 `@MockitoBean AttachmentRepository`；`ItemServiceImplTest` 构造参数同步

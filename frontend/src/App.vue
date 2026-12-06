@@ -39,6 +39,7 @@ const navItems = computed(() => {
   if (role === 'SUPER_ADMIN') {
     items.push({ path: '/admin/users', label: '用户管理' })
     items.push({ path: '/admin/permissions', label: '权限配置' })
+    items.push({ path: '/admin/audit-logs', label: '操作日志' })
   }
 
   items.push({ path: '/help', label: '帮助' })

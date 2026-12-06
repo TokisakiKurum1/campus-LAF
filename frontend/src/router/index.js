@@ -85,6 +85,12 @@ const routes = [
     meta: { title: '权限配置', requiresAuth: true, roles: ['SUPER_ADMIN'] }
   },
   {
+    path: '/admin/audit-logs',
+    name: 'admin-audit-logs',
+    component: () => import('@/views/admin/AdminAuditView.vue'),
+    meta: { title: '操作日志', requiresAuth: true, roles: ['SUPER_ADMIN'] }
+  },
+  {
     path: '/403',
     name: 'forbidden',
     component: () => import('@/views/ForbiddenView.vue'),

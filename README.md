@@ -98,12 +98,13 @@ npm run dev      # 启动 Vite，监听 5173
 | `/login` | 学号 + 密码登录，成功后写入 token | 游客 |
 | `/register` | 注册（学号 7–12 位数字、昵称 2–20 字、密码含字母与数字），成功后自动登录 | 游客 |
 | `/my/items` | 我的失物信息：封面缩略图、状态、编辑 / 重新提交 / 重新上架 / 关闭 / 复制再发布 / 续期 | 学生 |
-| `/my/claims` | 我的认领：买家/卖家双视角、接受/拒绝/撤回/取消/确认/评价 | 学生 |
+| `/my/claims` | 我的认领：买家/卖家双视角、接受/拒绝/撤回/取消/确认/评价；「已接受」可填写交接约定（时间/地点/备注）并查看修改历史 | 学生 |
 | `/help` | 帮助中心：领取流程、地点说明、值班时间、常见问题（读 `help_content`） | 公开 |
 | `/admin/reviews` | 信息审核：待审队列、单条/批量通过、驳回（原因必填）、按编号违规下架 | 管理员 / 超管 |
 | `/admin/dashboard` | 统计看板：ECharts 四图（信息状态饼、分类柱状、近 7 天折线、角色环形）+ 指标卡 | 管理员 / 超管 |
 | `/admin/users` | 用户管理：学号/昵称搜索、角色调整（不能改自己） | 超管 |
 | `/admin/permissions` | 权限配置：只读权限矩阵（角色 × 权限点） | 超管 |
+| `/admin/audit-logs` | 操作日志：按动作/对象/操作人/日期筛选，查看审核、下架、建号与改角色的留痕与详情 JSON | 超管 |
 | `/403` | 角色不匹配时的落地页 | 公开 |
 
 - Token 存在 Pinia（`stores/auth.js`）与 `localStorage['laf.token']`；axios 请求拦截器自动附加 `Authorization: Bearer <token>`。
@@ -163,20 +164,36 @@ java -jar target/campus-laf-backend-1.0.0-SNAPSHOT.jar
 
 ### Docker 一键启动（MySQL + 应用）
 
-仓库根目录提供 `Dockerfile`（三阶段）与 `docker-compose.yml`，一条命令同时拉起 MySQL 8.0 与应用：
+仓库根目录提供 `Dockerfile`（三阶段）与 `docker-compose.yml`，一条命令同时拉起 MySQL 8.0 与应用。**本机已于 2026-12-07 实测通过**（Docker 29.10.1 / Engine 29.10.1 / WSL2 后端）：
 
 ```powershell
-Copy-Item .env.example .env      # 首次：填 DB_PASSWORD 与 JWT_SECRET
-docker compose up -d --build
-docker compose ps                # 等 mysql 变 healthy、app 变 running
+Copy-Item .env.example .env      # 首次：填 DB_PASSWORD 与 JWT_SECRET（两项无默认值，缺了会直接报错）
+docker compose up -d --build     # 首次约 5–7 分钟（拉镜像 + npm ci + maven go-offline）
+docker compose ps                # 期望 mysql、app 都是 healthy
 docker compose logs -f app       # 看 Flyway 迁移与启动日志
 ```
 
-- 构建阶段：`node:20-slim` 构建 Vue → `maven:3.9-eclipse-temurin-21` 把 `dist` 复制进 `static/` 打包 JAR → `eclipse-temurin:21-jre` 非 root 运行。
-- MySQL：`utf8mb4`、`utf8mb4_0900_ai_ci`、`Asia/Shanghai`，数据卷 `mysql-data` 持久化，宿主端口映射到 **3307**（避开本机已装的 3306）。
-- 应用：`depends_on` 等 MySQL 健康后启动，Flyway 自动执行 `V1`–`V6` 迁移；`dev` profile 会跑一次 `DataSeeder`（空库时写入演示数据）。演示编排显式传 `--app.security.login-lock.debug-reset=false`，不暴露 `/api/dev` 调试入口。
+- 构建阶段：`node:20-slim` 构建 Vue → `maven:3.9-eclipse-temurin-21` 把 `dist` 复制进 `static/` 打包 JAR → `eclipse-temurin:21-jre` 非 root（用户 `app`）运行。
+- MySQL：`utf8mb4`、`utf8mb4_0900_ai_ci`、`Asia/Shanghai`，数据卷 `mysql-data` 持久化，宿主端口映射到 **3307**（避开本机已装的 3306）；容器内互访仍用 `mysql:3306`。
+- 应用：`depends_on` 等 MySQL 健康后启动，Flyway 自动执行 `V1`–`V7` 迁移；空库时 `dev` profile 的 `DataSeeder` 写入演示数据（22 账号 / 10 分类 / 8 地点 / 50 失物信息 / 25 认领单）。编排显式传 `--app.security.login-lock.debug-reset=false`，不暴露 `/api/dev` 调试入口。
 - 图片目录挂数据卷 `uploads`；`docker compose down` 保留数据，`down -v` 才会清空。
-- 8080 被本机 `mvn spring-boot:run` 占用时先停掉本地进程。
+
+实测记录（空库首启）：
+
+| 检查项 | 结果 |
+|---|---|
+| 容器状态 | `campus-laf-mysql` healthy（3307→3306）、`campus-laf-app` healthy（8080） |
+| Flyway | `flyway_schema_history` 7 条记录全 `success=1`，日志 `now at version v7` |
+| 表与数据 | 18 张表；账号 22、失物信息 50（8 种状态全覆盖）、认领单 25（6 种状态）、权限点 37、角色授权 64 |
+| 接口 | `GET /api/health` 200；`POST /api/auth/login`（2024001 / Test@1234）返回 token 与 28 个权限点 |
+| 页面 | `/`、`/login`、`/items/1`、`/admin/dashboard` 均 200（SPA 刷新不回退 404） |
+| 上传 | `POST /api/uploads/image` 落盘 `/app/uploads`，`GET /uploads/<uuid>.png` 200 |
+| 幂等与持久化 | `restart` 与 `down` + `up` 后日志显示 `Schema is up to date` + `跳过种子数据（幂等）`，行数不变、上传文件仍在 |
+
+两个常见问题的处理：
+
+1. **拉不到 Docker Hub 镜像**（`dial tcp ... registry-1.docker.io:443` 超时）：在 `C:\Users\<你>\.docker\daemon.json` 里加 `"registry-mirrors": ["https://docker.1ms.run", "https://docker.m.daocloud.io", "https://hub.rat.dev"]`，保存后重启 Docker Desktop，`docker info` 的 `Registry Mirrors` 段能看到即可。
+2. **8080 被占用**：本机 `mvn spring-boot:run` 或旧容器占着 8080 时，应用会启动失败；先停掉本地进程或 `docker compose down`。首次构建出现 `npm warn EBADENGINE` 属可忽略告警（Vite 构建仍成功），如需彻底消除可把 Dockerfile 的 `node:20-slim` 换成 `node:22-slim`。
 
 ## 技术栈
 
@@ -190,7 +207,7 @@ docker compose logs -f app       # 看 Flyway 迁移与启动日志
 
 | 项目 | 现状 |
 |---|---|
-| 后端自动化测试 | 246 例（单元 + 真库集成 + 无库集成 + 静态守护），`mvn -B -ntp test` 全绿 |
+| 后端自动化测试 | 263 例（单元 + 真库集成 + 无库集成 + 静态守护），`mvn -B -ntp test` 全绿 |
 | Service 层行覆盖率 | 92.8%（515/555，JaCoCo 0.8.13；报告在 `backend/target/site/jacoco/`） |
 | 安全基线 | JWT 无状态鉴权 + `@PreAuthorize` + Service 归属校验；登录限流（5 次 / 10 分钟）；请求体 100KB 上限；图片魔数 + 2MB + UUID 重命名；安全响应头与 requestId 日志 |
 | 接口测试规范 | [skills/api-testing/SKILL.md](skills/api-testing/SKILL.md)，每个接口至少正常/参数/未登录/无权限四类用例 |
@@ -215,4 +232,4 @@ campus-LAF/
 └── CHANGELOG.md
 ```
 
-> 说明：系统已完整实现「发布 → 审核 → 浏览 → 认领 → 交接 → 评价」闭环，包含 17 张业务表（含 `ai_match`）、37 个权限点与 64 条角色授权、图片上传与相册、站内消息、过期任务、统计看板、DeepSeek AI 助手（分类建议 / 审核预检 / 自动撮合 / 看板简报）与 246 例自动化测试；数据库结构由 Flyway V1–V7 管理，也可用 `sql/init.sql` 一次性初始化。
+> 说明：系统已完整实现「发布 → 审核 → 浏览 → 认领 → 交接 → 评价」闭环，包含 17 张业务表（含 `ai_match`）、37 个权限点与 64 条角色授权、图片上传与相册、站内消息、过期任务、统计看板、DeepSeek AI 助手（分类建议 / 审核预检 / 自动撮合 / 看板简报）与 263 例自动化测试；数据库结构由 Flyway V1–V7 管理，也可用 `sql/init.sql` 一次性初始化。

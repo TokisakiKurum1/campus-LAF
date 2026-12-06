@@ -7,8 +7,11 @@ import {
   cancelClaim,
   confirmClaim,
   createReview,
+  getHandover,
+  listHandoverHistory,
   listMyClaims,
   rejectClaim,
+  saveHandover,
   withdrawClaim
 } from '@/api/claims'
 import StatusTag from '@/components/StatusTag.vue'
@@ -29,6 +32,14 @@ const rejectReason = ref('')
 const reviewDialog = ref(false)
 const reviewTarget = ref(null)
 const reviewForm = reactive({ rating: 5, content: '' })
+
+/* 交接表单（S-08）：双方都可填写，每次保存都会留下历史版本 */
+const handoverDialog = ref(false)
+const handoverTarget = ref(null)
+const handoverLoading = ref(false)
+const handoverInfo = ref(null)
+const handoverHistory = ref([])
+const handoverForm = reactive({ handoverTime: '', place: '', note: '' })
 
 const tabTip = computed(() =>
   tab.value === 'buyer'
@@ -120,6 +131,44 @@ async function submitReview() {
   fetchData()
 }
 
+async function openHandover(row) {
+  handoverTarget.value = row
+  handoverDialog.value = true
+  handoverLoading.value = true
+  try {
+    const [current, history] = await Promise.all([
+      getHandover(row.id),
+      listHandoverHistory(row.id)
+    ])
+    handoverInfo.value = current
+    handoverHistory.value = Array.isArray(history) ? history : []
+    handoverForm.handoverTime = current?.handoverTime ?? ''
+    handoverForm.place = current?.place ?? ''
+    handoverForm.note = current?.note ?? ''
+  } finally {
+    handoverLoading.value = false
+  }
+}
+
+async function submitHandover() {
+  if (!handoverForm.handoverTime) {
+    ElMessage.warning('请选择交接时间')
+    return
+  }
+  if (!handoverForm.place.trim()) {
+    ElMessage.warning('请填写交接地点')
+    return
+  }
+  await saveHandover(handoverTarget.value.id, {
+    handoverTime: handoverForm.handoverTime,
+    place: handoverForm.place.trim(),
+    note: handoverForm.note.trim() || null
+  })
+  ElMessage.success('交接约定已保存')
+  handoverDialog.value = false
+  fetchData()
+}
+
 /** 我对这条申请的确认状态（买家视角） */
 function claimantConfirmed(row) {
   return Boolean(row.claimantConfirmedAt)
@@ -172,12 +221,15 @@ onMounted(fetchData)
           <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
         </el-table-column>
 
-        <el-table-column label="操作" width="250" fixed="right">
+        <el-table-column label="操作" width="300" fixed="right">
           <template #default="{ row }">
             <!-- 买家视角 -->
             <template v-if="tab === 'buyer'">
               <el-button v-if="row.status === 'PENDING'" link type="warning" @click="confirmWithdraw(row)">
                 撤回
+              </el-button>
+              <el-button v-if="row.status === 'ACCEPTED'" link type="primary" @click="openHandover(row)">
+                交接约定
               </el-button>
               <el-button
                 v-if="row.status === 'ACCEPTED' && !claimantConfirmed(row)"
@@ -202,6 +254,9 @@ onMounted(fetchData)
               </el-button>
               <el-button v-if="row.status === 'PENDING'" link type="danger" @click="openReject(row)">
                 拒绝
+              </el-button>
+              <el-button v-if="row.status === 'ACCEPTED'" link type="primary" @click="openHandover(row)">
+                交接约定
               </el-button>
               <el-button
                 v-if="row.status === 'ACCEPTED' && !publisherConfirmed(row)"
@@ -271,6 +326,70 @@ onMounted(fetchData)
         <el-button type="primary" @click="submitReview">提交评价</el-button>
       </template>
     </el-dialog>
+    <el-dialog v-model="handoverDialog" title="交接约定" width="560px">
+      <div v-loading="handoverLoading">
+        <p class="handover__tip">
+          双方都可以填写和修改；每次保存都会保留一个历史版本，之后能查到是谁改了时间或地点。
+        </p>
+        <p v-if="handoverInfo?.filled" class="handover__current">
+          当前约定由 <strong>{{ handoverInfo.updatedByNickname || '对方' }}</strong> 于
+          {{ formatDateTime(handoverInfo.updatedAt) }} 更新。
+        </p>
+
+        <el-form label-width="88px">
+          <el-form-item label="交接时间" required>
+            <el-date-picker
+              v-model="handoverForm.handoverTime"
+              type="datetime"
+              value-format="YYYY-MM-DD HH:mm:ss"
+              placeholder="选择日期时间"
+              style="width: 100%"
+            />
+          </el-form-item>
+          <el-form-item label="交接地点" required>
+            <el-input
+              v-model="handoverForm.place"
+              maxlength="120"
+              show-word-limit
+              placeholder="例如：图书馆一楼服务台"
+            />
+          </el-form-item>
+          <el-form-item label="备注">
+            <el-input
+              v-model="handoverForm.note"
+              type="textarea"
+              :rows="2"
+              maxlength="500"
+              show-word-limit
+              placeholder="例如：带上学生证，找穿红马甲的志愿者"
+            />
+          </el-form-item>
+        </el-form>
+
+        <div v-if="handoverHistory.length" class="handover__history">
+          <div class="handover__history-title">历史版本（共 {{ handoverHistory.length }} 次）</div>
+          <el-timeline>
+            <el-timeline-item
+              v-for="item in handoverHistory"
+              :key="item.id"
+              :timestamp="formatDateTime(item.createdAt)"
+              placement="top"
+            >
+              <div class="handover__rev">
+                <span class="handover__rev-no">#{{ item.revisionNo }}</span>
+                <span class="handover__rev-by">{{ item.editedByNickname || '未知用户' }}</span>
+              </div>
+              <div class="handover__rev-text">{{ item.handoverTime }} · {{ item.place }}</div>
+              <div v-if="item.note" class="handover__rev-note">{{ item.note }}</div>
+            </el-timeline-item>
+          </el-timeline>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="handoverDialog = false">关闭</el-button>
+        <el-button type="primary" @click="submitHandover">保存约定</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -312,5 +431,62 @@ onMounted(fetchData)
 
 .review__input {
   margin-top: 12px;
+}
+
+.handover__tip {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.6;
+}
+
+.handover__current {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+  background: var(--el-fill-color-light);
+  border-radius: 6px;
+}
+
+.handover__history {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--el-border-color);
+}
+
+.handover__history-title {
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-text-color-regular);
+}
+
+.handover__rev {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.handover__rev-no {
+  font-size: 12px;
+  color: var(--el-color-primary);
+}
+
+.handover__rev-by {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.handover__rev-text {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+
+.handover__rev-note {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>

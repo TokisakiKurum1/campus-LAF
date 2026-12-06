@@ -11,6 +11,8 @@ import com.campusmarket.repository.ClaimReviewRepository;
 import com.campusmarket.repository.ItemRepository;
 import com.campusmarket.repository.LocationRepository;
 import com.campusmarket.repository.HelpContentRepository;
+import com.campusmarket.repository.HandoverRepository;
+import com.campusmarket.repository.HandoverRevisionRepository;
 import com.campusmarket.repository.MessageRepository;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.DisplayName;
@@ -68,6 +70,10 @@ class AuthControllerTest {
     private ClaimReviewRepository claimReviewRepository;
     @MockitoBean
     private AuditLogRepository auditLogRepository;
+    @MockitoBean
+    private HandoverRepository handoverRepository;
+    @MockitoBean
+    private HandoverRevisionRepository handoverRevisionRepository;
 
     @MockitoBean
     private AiMatchRepository aiMatchRepository;

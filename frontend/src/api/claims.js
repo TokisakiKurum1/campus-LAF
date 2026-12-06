@@ -26,6 +26,13 @@ export const cancelClaim = (id, reason) => request.post(`/claims/${id}/cancel`, 
 
 export const confirmClaim = (id) => request.post(`/claims/${id}/confirm`)
 
+/* 交接表单（S-08）：双方都可读写，每次保存保留一个历史版本 */
+export const getHandover = (claimId) => request.get(`/claims/${claimId}/handover`)
+
+export const saveHandover = (claimId, data) => request.put(`/claims/${claimId}/handover`, data)
+
+export const listHandoverHistory = (claimId) => request.get(`/claims/${claimId}/handover/history`)
+
 /* 评价：只能在认领单 COMPLETED 后提交一次 */
 export const createReview = (claimId, data) => request.post(`/claims/${claimId}/reviews`, data)
 
